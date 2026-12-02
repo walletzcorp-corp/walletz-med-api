@@ -1,153 +1,61 @@
-import { Body, Controller, Get, Param, Patch, Post, Put } from '@nestjs/common';
-import { UnitService } from 'src/application/unit/unit.service';
-import { BlockUnitDto, CreateUnitDto, UpdateUnitDto } from '../dto/unit.dto';
-import { ApiTags, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { UnitService } from '../../application/unit/unit.service';
+import { RequirePermission } from '../../common/security/decorators';
+import { ChangeStatusDto } from '../dto/organization.dto';
+import { CreateUnitDto, ListUnitsQueryDto, UpdateUnitDto } from '../dto/unit.dto';
 
-@ApiTags('Unit') //Agrupa as rotas sob a seção "Units" no Swagger
-@Controller('Unit/:organizationId/units')
+@ApiTags('Units')
+@Controller('units')
 export class UnitController {
-  constructor(private readonly unitService: UnitService) {}
+  constructor(private readonly units: UnitService) {}
 
-  @Post()
-  @ApiOperation({
-    summary: 'Criar uma nova Unidade',
-    description:
-      'Cadastra uma nova unidade em estado RASCUNHO vinculada à organização informada.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'UUID da organização à qual a unidade pertencerá',
-  })
-  @ApiResponse({
-    status: 201,
-    description: 'Unidade criada com sucesso (status RASCUNHO).',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Organização inativa ou dados inválidos.',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Organização não encontrada.',
-  })
-  async create(
-    @Param('organizationId') organizationId: string,
-    @Body() dto: CreateUnitDto,
-  ) {
-    return this.unitService.create(organizationId, dto);
-  }
-
+  /** Lista unidades visíveis ao ator, com busca, filtro e paginação. */
   @Get()
-  @ApiOperation({
-    summary: 'Listar Unidades de uma Organização',
-    description:
-      'Retorna uma lista de todas as unidades associadas à organização especificada.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'UUID da organização cujas unidades serão listadas',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Lista de unidades retornada com sucesso.',
-  })
-  @ApiResponse({ status: 404, description: 'Organização não encontrada.' })
-  async findAll(@Param('organizationId') organizationId: string) {
-    return this.unitService.findAllByOrganization(organizationId);
+  @RequirePermission('unit:read')
+  @ApiOperation({ summary: 'Listar unidades' })
+  list(@Query() query: ListUnitsQueryDto) {
+    return this.units.list(query);
   }
 
+  /** Cria unidade em Rascunho (idempotente por Idempotency-Key). */
+  @Post()
+  @RequirePermission('unit:write')
+  @ApiOperation({ summary: 'Criar unidade' })
+  create(@Body() dto: CreateUnitDto, @Headers('idempotency-key') key?: string) {
+    return this.units.create(dto, key);
+  }
+
+  /** Detalhe da unidade. */
   @Get(':id')
-  @ApiOperation({
-    summary: 'Obter detalhes de uma Unidade',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'UUID da organização à qual a unidade pertence',
-  })
-  @ApiParam({
-    name: 'id',
-    description: 'UUID da unidade que deseja consultar',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Unidade encontrada com sucesso.',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Unidade não encontrada nesta organização.',
-  })
-  async findOne(
-    @Param('organizationId') organizationId: string,
-    @Param('id') id: string,
-  ) {
-    return this.unitService.findOne(id, organizationId);
+  @RequirePermission('unit:read')
+  @ApiOperation({ summary: 'Obter unidade' })
+  get(@Param('id', ParseUUIDPipe) id: string) {
+    return this.units.get(id);
   }
 
-  @Put(':id')
-  @ApiOperation({
-    summary: 'Atualizar uma Unidade',
-    description:
-      'Atualiza os dados de uma unidade específica associada à organização informada.',
-  })
-  @ApiParam({
-    name: 'organizationId',
-    description: 'UUID da organização dona da unidade',
-    example: '681fd794-7645-4fe6-aa9e-f1034e12e15a',
-  })
-  @ApiParam({
-    name: 'id',
-    description: 'UUID da unidade que será atualizada',
-    example: '47a7b933-2f5b-4aa4-86f9-87dc7e8319ec',
-  })
-  @ApiResponse({
-    status: 200,
-    description:
-      'Unidade atualizada com sucesso (retorna dados e novo rowVersion).',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Dados inválidos ou fuso horário inexistente.',
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Unidade ou organização não encontrada.',
-  })
-  @ApiResponse({
-    status: 409,
-    description: 'Conflito de versão (rowVersion desatualizado).',
-  })
-  async update(
-    @Param('organizationId') organizationId: string,
-    @Param('id') id: string,
-    @Body() dto: UpdateUnitDto,
-  ) {
-    return this.unitService.update(id, organizationId, dto);
+  /** Atualiza a unidade (controle de versão). */
+  @Patch(':id')
+  @RequirePermission('unit:write')
+  @ApiOperation({ summary: 'Atualizar unidade' })
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateUnitDto) {
+    return this.units.update(id, dto);
   }
 
-  @Patch(':id/activate')
-  @ApiOperation({
-    summary: 'Ativar uma Unidade',
-    description:
-      'Ativa uma unidade específica associada à organização informada.',
-  })
-  async activate(
-    @Param('organizationId') organizationId: string,
-    @Param('id') id: string,
-  ) {
-    return this.unitService.activate(id, organizationId);
+  /** Ativa, bloqueia ou inativa a unidade. */
+  @Post(':id/status')
+  @HttpCode(200)
+  @RequirePermission('unit:status')
+  @ApiOperation({ summary: 'Mudar estado da unidade' })
+  changeStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeStatusDto) {
+    return this.units.changeStatus(id, dto);
   }
 
-  @Patch(':id/block')
-  @ApiOperation({
-    summary: 'Bloquear uma Unidade',
-    description:
-      'Bloqueia uma unidade específica associada à organização informada.',
-  })
-  async block(
-    @Param('organizationId') organizationId: string,
-    @Param('id') id: string,
-    @Body() dto: BlockUnitDto,
-  ) {
-    return this.unitService.block(id, organizationId, dto);
+  /** Histórico de estados da unidade. */
+  @Get(':id/history')
+  @RequirePermission('unit:read')
+  @ApiOperation({ summary: 'Histórico da unidade' })
+  history(@Param('id', ParseUUIDPipe) id: string) {
+    return this.units.getHistory(id);
   }
 }

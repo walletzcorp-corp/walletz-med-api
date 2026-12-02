@@ -20,10 +20,12 @@ enum TenantStatus {
 }
 
 enum OrgStatus {
-  ACTIVE
-  INACTIVE
   DRAFT
+  VALIDATING
+  ACTIVE
+  SUSPENDED
   CLOSED
+  INACTIVE // legado: não é mais usado pelo domínio
 }
 
 enum TaxProfile {
@@ -32,7 +34,6 @@ enum TaxProfile {
   LUCRO_REAL
   MEI
 }
-
 
 enum UnitStatus {
   RASCUNHO
@@ -54,6 +55,7 @@ model Tenant {
   createdAt DateTime     @default(now()) @map("created_at")
 
   organization Organization?
+  users        User[]
 
   @@map("tenant")
 }
@@ -65,23 +67,29 @@ model Tenant {
 // ---------------------------------------------------------------------------
 
 model Organization {
-  id               String     @id @default(uuid()) @map("organization_id")
-  tenantId         String     @unique @map("tenant_id")
-  legalName        String     @map("legal_name")
-  tradeName        String     @map("trade_name")
-  cnpjDigits       String     @map("cnpj_digits") // 14 dígitos numéricos, sem formatação
-  taxProfile       TaxProfile @map("tax_profile")
-  regionalConfigId String     @map("regional_config_id")
-  status           OrgStatus  @default(ACTIVE)
-  rowVersion       Int        @default(1) @map("row_version")
-  createdAt        DateTime   @default(now()) @map("created_at")
-  updatedAt        DateTime   @updatedAt @map("updated_at")
+  id                String     @id @default(uuid()) @map("organization_id")
+  tenantId          String     @unique @map("tenant_id")
+  legalName         String     @map("legal_name")
+  tradeName         String     @map("trade_name")
+  cnpjDigits        String     @unique @map("cnpj_digits") // 14 caracteres (numérico ou alfanumérico), texto, sem máscara
+  contactEmail      String?    @map("contact_email")
+  contactPhone      String?    @map("contact_phone")
+  brandPrimaryColor String?    @map("brand_primary_color")
+  brandLogoUrl      String?    @map("brand_logo_url")
+  customDomain      String?    @unique @map("custom_domain")
+  taxProfile        TaxProfile @map("tax_profile")
+  regionalConfigId  String     @map("regional_config_id")
+  status            OrgStatus  @default(DRAFT)
+  rowVersion        Int        @default(1) @map("row_version")
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
 
-  tenant Tenant @relation(fields: [tenantId], references: [id])
+  tenant         Tenant                @relation(fields: [tenantId], references: [id])
   regionalConfig RegionalConfiguration @relation(fields: [regionalConfigId], references: [id])
 
   units Unit[]
 
+  @@unique([id, tenantId])
   @@map("organization")
 }
 
@@ -89,14 +97,13 @@ model Organization {
 //RegionalConfiguration
 
 model RegionalConfiguration {
-
-  id String @id @default(uuid()) @map("regional_config_id")
-  code String @unique @map("code") //ex:'BR_SP'
-  name String @map("name")
-  currency String @map("currency")
-  locale String @map("locale")
-  timezone String @map("timezone")
-  active Boolean @default(true) @map("active")
+  id        String   @id @default(uuid()) @map("regional_config_id")
+  code      String   @unique @map("code") //ex:'BR_SP'
+  name      String   @map("name")
+  currency  String   @map("currency")
+  locale    String   @map("locale")
+  timezone  String   @map("timezone")
+  active    Boolean  @default(true) @map("active")
   createdAt DateTime @default(now()) @map("created_at")
 
   organization Organization[]
@@ -104,49 +111,387 @@ model RegionalConfiguration {
   @@map("regional_configuration")
 }
 
-
-
 //-----------------------------------------
 // Unit
 
-
 model Unit {
-  id String @id @default(uuid()) @map("unit_id")
-  organizationId String @map("organization_id")
-  unitCode String @map("code")
-  name String? @map("name")
-  country String @default("BR") @map("country")
-  address String? @map("address")
-  municipality String? @map("municipality")
-  uf String? @map("UF")
-  timezone String? @map("timezone")
-  status UnitStatus @default(RASCUNHO)
+  id              String     @id @default(uuid()) @map("unit_id")
+  tenantId        String     @map("tenant_id")
+  organizationId  String     @map("organization_id")
+  unitCode        String     @map("code")
+  name            String?    @map("name")
+  country         String     @default("BR") @map("country")
+  address         String?    @map("address")
+  municipality    String?    @map("municipality")
+  uf              String?    @map("UF")
+  timezone        String?    @map("timezone") // nulo = herda o fuso da organização
+  responsibleName String?    @map("responsible_name")
+  phone           String?    @map("phone")
+  status          UnitStatus @default(RASCUNHO)
 
   row_version Int @default(1)
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @map("updated_at")
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization       @relation(fields: [organizationId, tenantId], references: [id, tenantId])
+  memberships  Membership[]
+  links        ProfessionalLink[]
+  resources    Resource[]
 
+  @@unique([id, tenantId])
   @@unique([organizationId, unitCode])
-
   @@map("units")
 }
 
 //-----------------------------------------
 
+// Append-only: um trigger no banco recusa UPDATE e DELETE (ver migration).
 model Audit {
-  eventId String @id @default(uuid()) @map("event_id")
-  tenantId String @map("tenant_id")
-  unitId String? @map("unit_id")
-  actor String? @map("actor")
-  action String @map("action")
-  object String @map("object")
-  result String @map("result")
-  occurredAt DateTime @default(now()) @map("occurred_at")
-  correlationId String @map("correlation_id")
+  eventId       String   @id @default(uuid()) @map("event_id")
+  tenantId      String   @map("tenant_id")
+  unitId        String?  @map("unit_id")
+  actorType     String   @default("USER") @map("actor_type") // USER | SYSTEM | BOOTSTRAP | SUPPORT
+  actor         String?  @map("actor") // actor_id
+  actorRole     String?  @map("actor_role")
+  action        String   @map("action")
+  object        String   @map("object") // tipo:id
+  result        String   @map("result") // SUCCESS | DENIED | FAILURE
+  origin        String?  @map("origin")
+  changes       Json?    @map("changes") // somente campos alterados, sem segredos
+  occurredAt    DateTime @default(now()) @map("occurred_at")
+  correlationId String   @map("correlation_id")
 
-
+  @@index([tenantId, occurredAt])
   @@map("audit_event")
+}
+
+// ===========================================================================
+// MÓDULO 1 — Acesso, cadastros e histórico
+// Toda tabela de negócio carrega tenant_id. Chaves estrangeiras COMPOSTAS
+// (id, tenant_id) impedem, no banco, associar registros de tenants diferentes.
+// ===========================================================================
+
+enum UserStatus {
+  INVITED
+  ACTIVE
+  BLOCKED
+  CLOSED
+}
+
+enum Role {
+  PLATFORM_ADMIN
+  ORG_ADMIN
+  UNIT_MANAGER
+  TECH_RESPONSIBLE
+  PROFESSIONAL
+  RECEPTION
+  FINANCE_STOCK
+  AUDITOR
+  SUPPORT
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  ENDED
+}
+
+enum InviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+}
+
+enum LinkStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+  SUSPENDED
+  ENDED
+}
+
+enum ProfessionalStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ResourceType {
+  ROOM
+  CHAIR
+  EQUIPMENT
+}
+
+enum ResourceStatus {
+  DRAFT
+  ACTIVE
+  BLOCKED
+  INACTIVE
+}
+
+enum CatalogKind {
+  SERVICE
+  PROCEDURE
+}
+
+enum ConfigStatus {
+  DRAFT
+  APPROVED
+  PUBLISHED
+  SUPERSEDED
+}
+
+enum SupportAccessStatus {
+  REQUESTED
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+model User {
+  id           String     @id @default(uuid()) @map("user_id")
+  tenantId     String     @map("tenant_id")
+  email        String     @unique
+  name         String
+  passwordHash String?    @map("password_hash")
+  status       UserStatus @default(INVITED)
+  mfaSecret    String?    @map("mfa_secret")
+  mfaEnabled   Boolean    @default(false) @map("mfa_enabled")
+  failedLogins Int        @default(0) @map("failed_logins")
+  lockedUntil  DateTime?  @map("locked_until")
+  rowVersion   Int        @default(1) @map("row_version")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  memberships Membership[]
+  invites     Invite[]
+
+  @@unique([id, tenantId])
+  @@map("app_user")
+}
+
+model Membership {
+  id       String           @id @default(uuid()) @map("membership_id")
+  tenantId String           @map("tenant_id")
+  userId   String           @map("user_id")
+  unitId   String?          @map("unit_id") // nulo = todas as unidades da organização
+  role     Role
+  startsAt DateTime         @default(now()) @map("starts_at")
+  endsAt   DateTime?        @map("ends_at")
+  status   MembershipStatus @default(ACTIVE)
+
+  user User  @relation(fields: [userId, tenantId], references: [id, tenantId])
+  unit Unit? @relation(fields: [unitId, tenantId], references: [id, tenantId])
+
+  @@index([tenantId, userId])
+  @@map("membership")
+}
+
+model Invite {
+  id         String       @id @default(uuid()) @map("invite_id")
+  tenantId   String       @map("tenant_id")
+  userId     String       @map("user_id")
+  tokenHash  String       @unique @map("token_hash") // só o hash do token é guardado
+  expiresAt  DateTime     @map("expires_at")
+  status     InviteStatus @default(PENDING)
+  invitedBy  String?      @map("invited_by")
+  createdAt  DateTime     @default(now()) @map("created_at")
+  acceptedAt DateTime?    @map("accepted_at")
+
+  user User @relation(fields: [userId, tenantId], references: [id, tenantId])
+
+  @@index([tenantId, userId])
+  @@map("invite")
+}
+
+model Professional {
+  id            String             @id @default(uuid()) @map("professional_id")
+  tenantId      String             @map("tenant_id")
+  userId        String?            @map("user_id")
+  name          String
+  councilType   String             @map("council_type") // CRM, CRO, CRP...
+  councilNumber String             @map("council_number")
+  councilUf     String             @map("council_uf")
+  status        ProfessionalStatus @default(ACTIVE)
+  rowVersion    Int                @default(1) @map("row_version")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  links       ProfessionalLink[]
+  specialties ProfessionalSpecialty[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, councilType, councilNumber, councilUf])
+  @@map("professional")
+}
+
+model Specialty {
+  id       String  @id @default(uuid()) @map("specialty_id")
+  tenantId String  @map("tenant_id")
+  code     String
+  name     String
+  active   Boolean @default(true)
+
+  professionals ProfessionalSpecialty[]
+  services      CatalogService[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@map("specialty")
+}
+
+model ProfessionalSpecialty {
+  tenantId       String @map("tenant_id")
+  professionalId String @map("professional_id")
+  specialtyId    String @map("specialty_id")
+
+  professional Professional @relation(fields: [professionalId, tenantId], references: [id, tenantId])
+  specialty    Specialty    @relation(fields: [specialtyId, tenantId], references: [id, tenantId])
+
+  @@id([professionalId, specialtyId])
+  @@map("professional_specialty")
+}
+
+model ProfessionalLink {
+  id             String     @id @default(uuid()) @map("link_id")
+  tenantId       String     @map("tenant_id")
+  professionalId String     @map("professional_id")
+  unitId         String     @map("unit_id")
+  function       String
+  startsAt       DateTime   @map("starts_at")
+  endsAt         DateTime?  @map("ends_at")
+  status         LinkStatus @default(PENDING)
+  rowVersion     Int        @default(1) @map("row_version")
+  createdAt      DateTime   @default(now()) @map("created_at")
+
+  professional Professional @relation(fields: [professionalId, tenantId], references: [id, tenantId])
+  unit         Unit         @relation(fields: [unitId, tenantId], references: [id, tenantId])
+
+  @@index([tenantId, unitId])
+  @@map("professional_link")
+}
+
+model Resource {
+  id          String         @id @default(uuid()) @map("resource_id")
+  tenantId    String         @map("tenant_id")
+  unitId      String         @map("unit_id")
+  code        String
+  type        ResourceType
+  name        String
+  location    String?
+  capacity    Int            @default(1)
+  constraints String?
+  status      ResourceStatus @default(DRAFT)
+  validFrom   DateTime?      @map("valid_from")
+  validTo     DateTime?      @map("valid_to")
+  rowVersion  Int            @default(1) @map("row_version")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  unit Unit @relation(fields: [unitId, tenantId], references: [id, tenantId])
+
+  @@unique([unitId, code])
+  @@map("resource")
+}
+
+model CatalogService {
+  id              String       @id @default(uuid()) @map("service_id")
+  tenantId        String       @map("tenant_id")
+  specialtyId     String?      @map("specialty_id")
+  code            String
+  version         Int          @default(1)
+  kind            CatalogKind
+  name            String
+  durationMinutes Int          @map("duration_minutes")
+  requirements    String?
+  status          ConfigStatus @default(DRAFT)
+  validFrom       DateTime?    @map("valid_from")
+  validTo         DateTime?    @map("valid_to")
+  approvedBy      String?      @map("approved_by")
+  publishedAt     DateTime?    @map("published_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+
+  specialty  Specialty?  @relation(fields: [specialtyId, tenantId], references: [id, tenantId])
+  priceRules PriceRule[]
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code, version])
+  @@map("catalog_service")
+}
+
+model PriceRule {
+  id          String    @id @default(uuid()) @map("price_rule_id")
+  tenantId    String    @map("tenant_id")
+  serviceId   String    @map("service_id")
+  payerType   String    @map("payer_type") // PARTICULAR, CONVENIO...
+  amountCents Int       @map("amount_cents")
+  currency    String
+  validFrom   DateTime  @map("valid_from")
+  validTo     DateTime? @map("valid_to")
+  approvedBy  String?   @map("approved_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  service CatalogService @relation(fields: [serviceId, tenantId], references: [id, tenantId])
+
+  @@map("price_rule")
+}
+
+model SupportAccess {
+  id            String              @id @default(uuid()) @map("support_access_id")
+  tenantId      String              @map("tenant_id") // tenant que será acessado
+  supportUserId String              @map("support_user_id")
+  reason        String
+  status        SupportAccessStatus @default(REQUESTED)
+  startsAt      DateTime            @map("starts_at")
+  endsAt        DateTime            @map("ends_at")
+  requestedBy   String              @map("requested_by")
+  approvedBy    String?             @map("approved_by")
+  revokedAt     DateTime?           @map("revoked_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+
+  @@index([tenantId])
+  @@map("support_access")
+}
+
+model StatusHistory {
+  id         String   @id @default(uuid()) @map("history_id")
+  tenantId   String   @map("tenant_id")
+  objectType String   @map("object_type")
+  objectId   String   @map("object_id")
+  fromStatus String?  @map("from_status")
+  toStatus   String   @map("to_status")
+  reason     String?
+  actorId    String?  @map("actor_id")
+  occurredAt DateTime @default(now()) @map("occurred_at")
+
+  @@index([tenantId, objectType, objectId])
+  @@map("status_history")
+}
+
+model DomainEvent {
+  id            String    @id @default(uuid()) @map("event_id")
+  tenantId      String    @map("tenant_id")
+  unitId        String?   @map("unit_id")
+  type          String
+  payload       Json
+  correlationId String    @map("correlation_id")
+  occurredAt    DateTime  @default(now()) @map("occurred_at")
+  processedAt   DateTime? @map("processed_at")
+
+  @@index([tenantId, type])
+  @@map("domain_event")
+}
+
+model IdempotencyKey {
+  id         String   @id @default(uuid())
+  tenantId   String   @map("tenant_id")
+  key        String
+  route      String
+  statusCode Int      @map("status_code")
+  response   Json
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@unique([tenantId, key, route])
+  @@map("idempotency_key")
 }

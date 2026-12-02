@@ -1,4 +1,6 @@
 import { PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
 
 const prisma = new PrismaClient();
 
@@ -202,6 +204,48 @@ const configurations = [
   },
 ];
 
+/** Cria (se faltar) o tenant da plataforma e o administrador da plataforma. Registra auditoria de BOOTSTRAP. */
+async function bootstrapPlatform() {
+  const email = process.env.PLATFORM_ADMIN_EMAIL;
+  const password = process.env.PLATFORM_ADMIN_PASSWORD;
+  if (!email || !password) {
+    console.log('PLATFORM_ADMIN_EMAIL/PASSWORD não definidos: administrador da plataforma NÃO criado.');
+    return;
+  }
+  if (password.length < 10) {
+    throw new Error('PLATFORM_ADMIN_PASSWORD deve ter ao menos 10 caracteres.');
+  }
+  const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+  if (existing) {
+    console.log('Administrador da plataforma já existe.');
+    return;
+  }
+  const tenant = await prisma.tenant.create({ data: { key: randomBytes(32).toString('hex') } });
+  const user = await prisma.user.create({
+    data: {
+      tenantId: tenant.id,
+      email: email.toLowerCase(),
+      name: 'Administrador da Plataforma',
+      status: 'ACTIVE',
+      passwordHash: await bcrypt.hash(password, 11),
+    },
+  });
+  await prisma.membership.create({ data: { tenantId: tenant.id, userId: user.id, role: 'PLATFORM_ADMIN' } });
+  await prisma.audit.create({
+    data: {
+      tenantId: tenant.id,
+      actorType: 'BOOTSTRAP',
+      actor: null,
+      action: 'PLATFORM_BOOTSTRAP',
+      object: `User:${user.id}`,
+      result: 'SUCCESS',
+      origin: 'prisma/seeds/seed.ts',
+      correlationId: 'seed-bootstrap',
+    },
+  });
+  console.log('Administrador da plataforma criado.');
+}
+
 async function main() {
   for (const config of configurations) {
     await prisma.regionalConfiguration.upsert({
@@ -210,6 +254,7 @@ async function main() {
       create: config, //se nao existir ele insere os dados
     });
   }
+  await bootstrapPlatform();
 }
 
 main()

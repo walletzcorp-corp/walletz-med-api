@@ -1,11 +1,8 @@
 import { Module } from '@nestjs/common';
-import { UnitController } from 'src/apresentation/controllers/unit.controller';
 import { UnitService } from './unit.service';
-import { AuditModule } from '../audit/audit.module';
+import { UnitController } from '../../apresentation/controllers/unit.controller';
 
 @Module({
-  imports: [AuditModule],
-
   controllers: [UnitController],
   providers: [UnitService],
   exports: [UnitService],
