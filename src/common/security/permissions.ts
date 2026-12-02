@@ -8,6 +8,7 @@ export const PERMISSIONS = [
   'support:approve',
   'org:read',
   'org:write',
+  'regional:read',
   'org:status',
   'unit:read',
   'unit:write',
@@ -40,11 +41,11 @@ export type RoleName =
   | 'AUDITOR'
   | 'SUPPORT';
 
-const READ_BASE: Permission[] = ['org:read', 'unit:read'];
+const READ_BASE: Permission[] = ['org:read', 'unit:read', 'regional:read'];
 
 export const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
   // Provisiona tenants e solicita suporte; NÃO lê dados de negócio do cliente.
-  PLATFORM_ADMIN: ['tenant:provision', 'support:request'],
+  PLATFORM_ADMIN: ['tenant:provision', 'support:request', 'regional:read'],
   ORG_ADMIN: PERMISSIONS.filter(
     (p) => p !== 'tenant:provision' && p !== 'support:request',
   ),

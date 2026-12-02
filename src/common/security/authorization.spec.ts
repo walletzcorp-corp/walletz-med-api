@@ -56,6 +56,7 @@ describe('Autorização (papel + escopo + vigência)', () => {
 
   it('administrador de plataforma provisiona, mas não lê dados de negócio', () => {
     expect(roleHasPermission('PLATFORM_ADMIN', 'tenant:provision')).toBe(true);
+    expect(roleHasPermission('PLATFORM_ADMIN', 'regional:read')).toBe(true);
     expect(roleHasPermission('PLATFORM_ADMIN', 'org:read')).toBe(false);
     expect(roleHasPermission('PLATFORM_ADMIN', 'audit:read')).toBe(false);
   });

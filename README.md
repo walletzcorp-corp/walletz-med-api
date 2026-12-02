@@ -1,5 +1,7 @@
 # Setup do projeto — walletz-med-api
 
+> **Módulo 1 (Organização, Unidades e Acesso):** veja [docs/MODULO-1.md](docs/MODULO-1.md), [decisões técnicas](docs/DECISOES-TECNICAS.md) e [requisitos e limitações](docs/REQUISITOS-E-LIMITACOES.md).
+
 Guia para rodar a API na sua máquina pela primeira vez. Siga os passos na ordem.
 Leva uns 20–30 minutos.
 

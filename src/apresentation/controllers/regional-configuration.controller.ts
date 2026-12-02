@@ -10,7 +10,7 @@ export class RegionalConfigurationController {
 
   /** Configurações regionais ativas (idioma, fuso e moeda) para escolher no cadastro. */
   @Get()
-  @RequirePermission('org:read')
+  @RequirePermission('regional:read')
   @ApiOperation({ summary: 'Listar configurações regionais' })
   findAll() {
     return this.service.findAllActive();
