@@ -2,10 +2,24 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
-import { currentIdentity, currentTenantId } from '../../common/context/request-context';
-import { canAccessUnit, unitScopeFor } from '../../common/security/authorization';
-import { ConflictError, ForbiddenError, InvalidTransitionError, NotFoundError } from '../../common/errors/common.errors';
-import { assertTransition, UNIT_TRANSITIONS } from '../../common/state/state-machine';
+import {
+  currentIdentity,
+  currentTenantId,
+} from '../../common/context/request-context';
+import {
+  canAccessUnit,
+  unitScopeFor,
+} from '../../common/security/authorization';
+import {
+  ConflictError,
+  ForbiddenError,
+  InvalidTransitionError,
+  NotFoundError,
+} from '../../common/errors/common.errors';
+import {
+  assertTransition,
+  UNIT_TRANSITIONS,
+} from '../../common/state/state-machine';
 import { OrganizationRules } from '../../entities/organization.entity';
 import { UnitRules } from '../../entities/unit.entity';
 import { AuditService } from '../shared/audit.service';
@@ -15,7 +29,11 @@ import { OrgContextService } from '../shared/org-context.service';
 import { StatusHistoryService } from '../shared/status-history.service';
 import { ChangeStatusDto } from '../../apresentation/dto/organization.dto';
 import { buildMeta } from '../../apresentation/dto/pagination.dto';
-import { CreateUnitDto, ListUnitsQueryDto, UpdateUnitDto } from '../../apresentation/dto/unit.dto';
+import {
+  CreateUnitDto,
+  ListUnitsQueryDto,
+  UpdateUnitDto,
+} from '../../apresentation/dto/unit.dto';
 
 /** Casos de uso de unidades. Toda consulta filtra por tenant E pelo escopo de unidades do ator. */
 @Injectable()
@@ -57,7 +75,9 @@ export class UnitService {
       this.prisma.unit.count({ where }),
     ]);
     return {
-      data: rows.map((row) => this.toResponse(row, org.regionalConfig.timezone)),
+      data: rows.map((row) =>
+        this.toResponse(row, org.regionalConfig.timezone),
+      ),
       meta: buildMeta(query.page, query.limit, total),
     };
   }
@@ -71,8 +91,11 @@ export class UnitService {
 
   /** Cria unidade em Rascunho. Exige organização Ativa e escopo de organização inteira. */
   create(dto: CreateUnitDto, idempotencyKey?: string) {
-    return this.idempotency.run(currentTenantId(), idempotencyKey, 'POST /units', () =>
-      this.createUnit(dto),
+    return this.idempotency.run(
+      currentTenantId(),
+      idempotencyKey,
+      'POST /units',
+      () => this.createUnit(dto),
     );
   }
 
@@ -86,12 +109,25 @@ export class UnitService {
     try {
       await this.prisma.$transaction(async (tx) => {
         const result = await tx.unit.updateMany({
-          where: { id, tenantId: current.tenantId, row_version: dto.rowVersion },
-          data: { ...data, row_version: { increment: 1 }, updatedAt: new Date() },
+          where: {
+            id,
+            tenantId: current.tenantId,
+            row_version: dto.rowVersion,
+          },
+          data: {
+            ...data,
+            row_version: { increment: 1 },
+            updatedAt: new Date(),
+          },
         });
         this.orgContext.assertUpdated(result.count);
         await this.audit.record(
-          { action: 'UNIT_UPDATED', object: `Unit:${id}`, unitId: id, changes: data },
+          {
+            action: 'UNIT_UPDATED',
+            object: `Unit:${id}`,
+            unitId: id,
+            changes: data,
+          },
           tx,
         );
       });
@@ -119,17 +155,38 @@ export class UnitService {
     await this.prisma.$transaction(async (tx) => {
       await tx.unit.update({
         where: { id },
-        data: { status: dto.to as any, row_version: { increment: 1 }, updatedAt: new Date() },
+        data: {
+          status: dto.to as any,
+          row_version: { increment: 1 },
+          updatedAt: new Date(),
+        },
       });
       await this.history.record(
-        { tenantId: current.tenantId, objectType: 'Unit', objectId: id, from: current.status, to: dto.to, reason: dto.reason },
+        {
+          tenantId: current.tenantId,
+          objectType: 'Unit',
+          objectId: id,
+          from: current.status,
+          to: dto.to,
+          reason: dto.reason,
+        },
         tx,
       );
       await this.audit.record(
-        { action: 'UNIT_STATUS_CHANGED', object: `Unit:${id}`, unitId: id, changes: { from: current.status, to: dto.to, reason: dto.reason } },
+        {
+          action: 'UNIT_STATUS_CHANGED',
+          object: `Unit:${id}`,
+          unitId: id,
+          changes: { from: current.status, to: dto.to, reason: dto.reason },
+        },
         tx,
       );
-      await this.events.publish(this.eventFor(dto.to), { unitId: id, from: current.status, to: dto.to }, { unitId: id }, tx);
+      await this.events.publish(
+        this.eventFor(dto.to),
+        { unitId: id, from: current.status, to: dto.to },
+        { unitId: id },
+        tx,
+      );
     });
     return this.get(id);
   }
@@ -145,7 +202,9 @@ export class UnitService {
     const org = await this.orgContext.currentOrganization();
     OrganizationRules.assertAllowsBusinessOperations(org.status);
     if (!canAccessUnit(currentIdentity(), 'unit:write', null)) {
-      throw new ForbiddenError('Criar unidades exige escopo de toda a organização.');
+      throw new ForbiddenError(
+        'Criar unidades exige escopo de toda a organização.',
+      );
     }
     const id = randomUUID();
     const data = {
@@ -165,9 +224,32 @@ export class UnitService {
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.unit.create({ data });
-        await this.history.record({ tenantId: org.tenantId, objectType: 'Unit', objectId: id, from: null, to: 'RASCUNHO', reason: 'Criação' }, tx);
-        await this.audit.record({ action: 'UNIT_CREATED', object: `Unit:${id}`, unitId: id, changes: { code: data.unitCode, name: data.name } }, tx);
-        await this.events.publish('unit.created', { unitId: id, code: data.unitCode }, { unitId: id }, tx);
+        await this.history.record(
+          {
+            tenantId: org.tenantId,
+            objectType: 'Unit',
+            objectId: id,
+            from: null,
+            to: 'RASCUNHO',
+            reason: 'Criação',
+          },
+          tx,
+        );
+        await this.audit.record(
+          {
+            action: 'UNIT_CREATED',
+            object: `Unit:${id}`,
+            unitId: id,
+            changes: { code: data.unitCode, name: data.name },
+          },
+          tx,
+        );
+        await this.events.publish(
+          'unit.created',
+          { unitId: id, code: data.unitCode },
+          { unitId: id },
+          tx,
+        );
       });
     } catch (error) {
       this.rethrowUnique(error);
@@ -176,8 +258,13 @@ export class UnitService {
   }
 
   /** Carrega a unidade exigindo mesmo tenant e escopo para a permissão; senão 404. */
-  private async findScoped(id: string, permission: 'unit:read' | 'unit:write' | 'unit:status') {
-    const row = await this.prisma.unit.findFirst({ where: { id, tenantId: currentTenantId() } });
+  private async findScoped(
+    id: string,
+    permission: 'unit:read' | 'unit:write' | 'unit:status',
+  ) {
+    const row = await this.prisma.unit.findFirst({
+      where: { id, tenantId: currentTenantId() },
+    });
     if (!row || !canAccessUnit(currentIdentity(), permission, row.id)) {
       throw new NotFoundError('Unidade');
     }
@@ -185,7 +272,10 @@ export class UnitService {
   }
 
   /** Normaliza os campos informados para atualização. */
-  private buildUpdateData(dto: UpdateUnitDto, current: { status: string; unitCode: string }) {
+  private buildUpdateData(
+    dto: UpdateUnitDto,
+    current: { status: string; unitCode: string },
+  ) {
     const data: Record<string, unknown> = {};
     if (dto.code !== undefined) {
       const code = UnitRules.normalizeCode(dto.code);
@@ -194,21 +284,30 @@ export class UnitService {
         data.unitCode = code;
       }
     }
-    if (dto.name !== undefined) data.name = OrganizationRules.requireText(dto.name, 'Nome');
+    if (dto.name !== undefined)
+      data.name = OrganizationRules.requireText(dto.name, 'Nome');
     if (dto.address !== undefined) data.address = dto.address.trim();
-    if (dto.municipality !== undefined) data.municipality = dto.municipality.trim();
+    if (dto.municipality !== undefined)
+      data.municipality = dto.municipality.trim();
     if (dto.uf !== undefined) data.uf = UnitRules.normalizeUf(dto.uf);
-    if (dto.timezone !== undefined) data.timezone = UnitRules.validateTimezone(dto.timezone);
-    if (dto.responsibleName !== undefined) data.responsibleName = dto.responsibleName.trim();
+    if (dto.timezone !== undefined)
+      data.timezone = UnitRules.validateTimezone(dto.timezone);
+    if (dto.responsibleName !== undefined)
+      data.responsibleName = dto.responsibleName.trim();
     if (dto.phone !== undefined) data.phone = dto.phone.trim();
     return data;
   }
 
   /** Lança erro com TODAS as pendências do checklist de ativação (BR-ORG-006). */
-  private assertChecklist(unit: Parameters<typeof UnitRules.activationPending>[0]): void {
+  private assertChecklist(
+    unit: Parameters<typeof UnitRules.activationPending>[0],
+  ): void {
     const pending = UnitRules.activationPending(unit);
     if (pending.length > 0) {
-      throw new InvalidTransitionError(`Não é possível ativar a unidade. Pendências: ${pending.join(', ')}.`, pending);
+      throw new InvalidTransitionError(
+        `Não é possível ativar a unidade. Pendências: ${pending.join(', ')}.`,
+        pending,
+      );
     }
   }
 
@@ -257,8 +356,13 @@ export class UnitService {
 
   /** Converte violação de unicidade (código da unidade) em 409. */
   private rethrowUnique(error: unknown): never {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      throw new ConflictError('Já existe uma unidade com este código na organização.');
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      throw new ConflictError(
+        'Já existe uma unidade com este código na organização.',
+      );
     }
     throw error;
   }

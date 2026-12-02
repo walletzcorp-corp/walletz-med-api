@@ -1,8 +1,20 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrganizationService } from '../../application/organization/organization.service';
 import { RequirePermission } from '../../common/security/decorators';
-import { ChangeStatusDto, UpdateOrganizationDto } from '../dto/organization.dto';
+import {
+  ChangeStatusDto,
+  UpdateOrganizationDto,
+} from '../dto/organization.dto';
 
 /** Organização do tenant ativo (o tenant vem da sessão, nunca do cliente). */
 @ApiTags('Organization')

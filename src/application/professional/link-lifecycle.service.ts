@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
@@ -26,7 +31,10 @@ export class LinkLifecycleService implements OnModuleInit, OnModuleDestroy {
   /** Agenda a rotina a cada hora quando ENABLE_JOBS=true. */
   onModuleInit(): void {
     if (process.env.ENABLE_JOBS === 'true') {
-      this.timer = setInterval(() => void this.run(new Date()).catch((e) => this.logger.error(e)), 3_600_000);
+      this.timer = setInterval(
+        () => void this.run(new Date()).catch((e) => this.logger.error(e)),
+        3_600_000,
+      );
     }
   }
 
@@ -51,9 +59,32 @@ export class LinkLifecycleService implements OnModuleInit, OnModuleDestroy {
     });
     for (const link of overdue) {
       await this.prisma.$transaction(async (tx) => {
-        await tx.professionalLink.update({ where: { id: link.id }, data: { status: 'EXPIRED', rowVersion: { increment: 1 } } });
-        await this.history.record({ tenantId: link.tenantId, objectType: 'ProfessionalLink', objectId: link.id, from: 'ACTIVE', to: 'EXPIRED', reason: 'Vigência encerrada' }, tx);
-        await this.audit.record({ tenantId: link.tenantId, unitId: link.unitId, actorType: 'SYSTEM', actorId: null, action: 'LINK_EXPIRED', object: `ProfessionalLink:${link.id}` }, tx);
+        await tx.professionalLink.update({
+          where: { id: link.id },
+          data: { status: 'EXPIRED', rowVersion: { increment: 1 } },
+        });
+        await this.history.record(
+          {
+            tenantId: link.tenantId,
+            objectType: 'ProfessionalLink',
+            objectId: link.id,
+            from: 'ACTIVE',
+            to: 'EXPIRED',
+            reason: 'Vigência encerrada',
+          },
+          tx,
+        );
+        await this.audit.record(
+          {
+            tenantId: link.tenantId,
+            unitId: link.unitId,
+            actorType: 'SYSTEM',
+            actorId: null,
+            action: 'LINK_EXPIRED',
+            object: `ProfessionalLink:${link.id}`,
+          },
+          tx,
+        );
       });
     }
     return overdue.length;
@@ -68,10 +99,18 @@ export class LinkLifecycleService implements OnModuleInit, OnModuleDestroy {
     let emitted = 0;
     for (const link of expiring) {
       const already = await this.prisma.domainEvent.count({
-        where: { tenantId: link.tenantId, type: 'professional_link.expiring', payload: { path: ['linkId'], equals: link.id } },
+        where: {
+          tenantId: link.tenantId,
+          type: 'professional_link.expiring',
+          payload: { path: ['linkId'], equals: link.id },
+        },
       });
       if (already === 0) {
-        await this.events.publish('professional_link.expiring', { linkId: link.id, endsAt: link.endsAt }, { tenantId: link.tenantId, unitId: link.unitId });
+        await this.events.publish(
+          'professional_link.expiring',
+          { linkId: link.id, endsAt: link.endsAt },
+          { tenantId: link.tenantId, unitId: link.unitId },
+        );
         emitted += 1;
       }
     }

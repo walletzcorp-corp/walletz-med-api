@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { currentContext, currentTenantId } from '../../common/context/request-context';
+import {
+  currentContext,
+  currentTenantId,
+} from '../../common/context/request-context';
 import { sanitizeForAudit } from '../../common/security/sanitize';
 
 type Db = PrismaService | Prisma.TransactionClient;

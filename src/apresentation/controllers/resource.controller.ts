@@ -1,9 +1,23 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ResourceService } from '../../application/resource/resource.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { ChangeStatusDto } from '../dto/organization.dto';
-import { CreateResourceDto, ListResourcesQueryDto, UpdateResourceDto } from '../dto/resource.dto';
+import {
+  CreateResourceDto,
+  ListResourcesQueryDto,
+  UpdateResourceDto,
+} from '../dto/resource.dto';
 
 @ApiTags('Resources')
 @Controller('resources')
@@ -38,7 +52,10 @@ export class ResourceController {
   @Patch(':id')
   @RequirePermission('resource:write')
   @ApiOperation({ summary: 'Atualizar recurso' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateResourceDto) {
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateResourceDto,
+  ) {
     return this.resources.update(id, dto);
   }
 
@@ -47,7 +64,10 @@ export class ResourceController {
   @HttpCode(200)
   @RequirePermission('resource:write')
   @ApiOperation({ summary: 'Mudar estado do recurso' })
-  changeStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeStatusDto) {
+  changeStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeStatusDto,
+  ) {
     return this.resources.changeStatus(id, dto);
   }
 

@@ -21,7 +21,13 @@ function grant(partial: Partial<MembershipGrant>): MembershipGrant {
 }
 
 function identity(grants: MembershipGrant[]): AuthIdentity {
-  return { userId: 'u1', tenantId: 't1', email: 'a@x.test', mfaEnabled: false, grants };
+  return {
+    userId: 'u1',
+    tenantId: 't1',
+    email: 'a@x.test',
+    mfaEnabled: false,
+    grants,
+  };
 }
 
 describe('Autorização (papel + escopo + vigência)', () => {
@@ -60,8 +66,12 @@ describe('Autorização (papel + escopo + vigência)', () => {
   });
 
   it('vínculo vencido, futuro, suspenso ou encerrado não concede acesso', () => {
-    const vencido = identity([grant({ endsAt: new Date('2026-05-31T00:00:00Z') })]);
-    const futuro = identity([grant({ startsAt: new Date('2026-07-01T00:00:00Z') })]);
+    const vencido = identity([
+      grant({ endsAt: new Date('2026-05-31T00:00:00Z') }),
+    ]);
+    const futuro = identity([
+      grant({ startsAt: new Date('2026-07-01T00:00:00Z') }),
+    ]);
     const suspenso = identity([grant({ status: 'SUSPENDED' })]);
     const encerrado = identity([grant({ status: 'ENDED' })]);
     for (const id of [vencido, futuro, suspenso, encerrado]) {
@@ -73,7 +83,11 @@ describe('Autorização (papel + escopo + vigência)', () => {
   it('combina vínculos: vigente em uma unidade e vencido em outra', () => {
     const id = identity([
       grant({ role: 'UNIT_MANAGER', unitId: 'u-A' }),
-      grant({ role: 'UNIT_MANAGER', unitId: 'u-B', endsAt: new Date('2026-01-02T00:00:00Z') }),
+      grant({
+        role: 'UNIT_MANAGER',
+        unitId: 'u-B',
+        endsAt: new Date('2026-01-02T00:00:00Z'),
+      }),
     ]);
     expect(unitScopeFor(id, 'unit:write', NOW)).toEqual(['u-A']);
   });

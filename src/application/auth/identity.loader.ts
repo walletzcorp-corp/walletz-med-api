@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import { AuthIdentity, MembershipGrant } from '../../common/security/authorization';
+import {
+  AuthIdentity,
+  MembershipGrant,
+} from '../../common/security/authorization';
 import { UnauthorizedError } from '../../common/errors/common.errors';
 import { RoleName } from '../../common/security/permissions';
 

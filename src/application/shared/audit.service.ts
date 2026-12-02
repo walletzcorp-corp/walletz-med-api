@@ -106,7 +106,10 @@ export class AuditService {
   }
 
   /** Identificador do ator: explícito, da identidade, ou nulo. */
-  private resolveActorId(params: AuditParams, identityUserId?: string): string | null {
+  private resolveActorId(
+    params: AuditParams,
+    identityUserId?: string,
+  ): string | null {
     if (params.actorId !== undefined) {
       return params.actorId;
     }
@@ -117,7 +120,10 @@ export class AuditService {
    * Tipo do ator. Sem ator identificado, o tipo precisa declarar explicitamente
    * SYSTEM ou BOOTSTRAP; caso contrário o evento é gravado como SYSTEM.
    */
-  private resolveActorType(params: AuditParams, actorId: string | null): string {
+  private resolveActorType(
+    params: AuditParams,
+    actorId: string | null,
+  ): string {
     if (params.actorType) {
       return params.actorType;
     }
@@ -128,7 +134,9 @@ export class AuditService {
   }
 
   /** Papel principal do ator, para rastreabilidade. */
-  private primaryRole(identity?: { grants: Array<{ role: string }> }): string | null {
+  private primaryRole(identity?: {
+    grants: Array<{ role: string }>;
+  }): string | null {
     if (!identity || identity.grants.length === 0) {
       return null;
     }

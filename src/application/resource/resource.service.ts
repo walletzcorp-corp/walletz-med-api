@@ -1,10 +1,23 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { currentIdentity, currentTenantId } from '../../common/context/request-context';
-import { canAccessUnit, unitScopeFor } from '../../common/security/authorization';
-import { ConflictError, NotFoundError, ValidationError } from '../../common/errors/common.errors';
-import { assertTransition, RESOURCE_TRANSITIONS } from '../../common/state/state-machine';
+import {
+  currentIdentity,
+  currentTenantId,
+} from '../../common/context/request-context';
+import {
+  canAccessUnit,
+  unitScopeFor,
+} from '../../common/security/authorization';
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from '../../common/errors/common.errors';
+import {
+  assertTransition,
+  RESOURCE_TRANSITIONS,
+} from '../../common/state/state-machine';
 import { OrganizationRules } from '../../entities/organization.entity';
 import { UnitRules } from '../../entities/unit.entity';
 import { AuditService } from '../shared/audit.service';
@@ -13,7 +26,11 @@ import { OrgContextService } from '../shared/org-context.service';
 import { StatusHistoryService } from '../shared/status-history.service';
 import { ChangeStatusDto } from '../../apresentation/dto/organization.dto';
 import { buildMeta } from '../../apresentation/dto/pagination.dto';
-import { CreateResourceDto, ListResourcesQueryDto, UpdateResourceDto } from '../../apresentation/dto/resource.dto';
+import {
+  CreateResourceDto,
+  ListResourcesQueryDto,
+  UpdateResourceDto,
+} from '../../apresentation/dto/resource.dto';
 
 /** Salas, poltronas, equipamentos e recursos agendáveis de uma unidade (BR-ORG-014). */
 @Injectable()
@@ -57,7 +74,10 @@ export class ResourceService {
       }),
       this.prisma.resource.count({ where }),
     ]);
-    return { data: rows.map((row) => this.toResponse(row)), meta: buildMeta(query.page, query.limit, total) };
+    return {
+      data: rows.map((row) => this.toResponse(row)),
+      meta: buildMeta(query.page, query.limit, total),
+    };
   }
 
   /** Detalhe do recurso (404 fora do tenant ou do escopo). */
@@ -91,8 +111,26 @@ export class ResourceService {
             ...validity,
           },
         });
-        await this.history.record({ tenantId: org.tenantId, objectType: 'Resource', objectId: resource.id, from: null, to: 'DRAFT', reason: 'Criação' }, tx);
-        await this.audit.record({ action: 'RESOURCE_CREATED', object: `Resource:${resource.id}`, unitId: unit.id, changes: { code, type: dto.type, name: dto.name } }, tx);
+        await this.history.record(
+          {
+            tenantId: org.tenantId,
+            objectType: 'Resource',
+            objectId: resource.id,
+            from: null,
+            to: 'DRAFT',
+            reason: 'Criação',
+          },
+          tx,
+        );
+        await this.audit.record(
+          {
+            action: 'RESOURCE_CREATED',
+            object: `Resource:${resource.id}`,
+            unitId: unit.id,
+            changes: { code, type: dto.type, name: dto.name },
+          },
+          tx,
+        );
         return resource;
       });
       return this.get(created.id);
@@ -112,15 +150,19 @@ export class ResourceService {
       const code = UnitRules.normalizeCode(dto.code);
       if (code !== current.code) {
         if (current.status !== 'DRAFT') {
-          throw new ConflictError('O código do recurso não pode ser alterado após a ativação.');
+          throw new ConflictError(
+            'O código do recurso não pode ser alterado após a ativação.',
+          );
         }
         data.code = code;
       }
     }
-    if (dto.name !== undefined) data.name = OrganizationRules.requireText(dto.name, 'Nome');
+    if (dto.name !== undefined)
+      data.name = OrganizationRules.requireText(dto.name, 'Nome');
     if (dto.location !== undefined) data.location = dto.location.trim();
     if (dto.capacity !== undefined) data.capacity = dto.capacity;
-    if (dto.constraints !== undefined) data.constraints = dto.constraints.trim();
+    if (dto.constraints !== undefined)
+      data.constraints = dto.constraints.trim();
     const from = dto.validFrom ?? current.validFrom?.toISOString();
     const to = dto.validTo ?? current.validTo?.toISOString();
     Object.assign(data, this.validity(from, to));
@@ -131,7 +173,15 @@ export class ResourceService {
           data: { ...data, rowVersion: { increment: 1 } },
         });
         this.orgContext.assertUpdated(result.count);
-        await this.audit.record({ action: 'RESOURCE_UPDATED', object: `Resource:${id}`, unitId: current.unitId, changes: data }, tx);
+        await this.audit.record(
+          {
+            action: 'RESOURCE_UPDATED',
+            object: `Resource:${id}`,
+            unitId: current.unitId,
+            changes: data,
+          },
+          tx,
+        );
       });
     } catch (error) {
       this.rethrowUnique(error);
@@ -150,10 +200,36 @@ export class ResourceService {
       UnitRules.assertAllowsOperations(current.unit.status);
     }
     await this.prisma.$transaction(async (tx) => {
-      await tx.resource.update({ where: { id }, data: { status: dto.to as any, rowVersion: { increment: 1 } } });
-      await this.history.record({ tenantId: current.tenantId, objectType: 'Resource', objectId: id, from: current.status, to: dto.to, reason: dto.reason }, tx);
-      await this.audit.record({ action: 'RESOURCE_STATUS_CHANGED', object: `Resource:${id}`, unitId: current.unitId, changes: { from: current.status, to: dto.to, reason: dto.reason } }, tx);
-      await this.events.publish('resource.status_changed', { resourceId: id, from: current.status, to: dto.to }, { unitId: current.unitId }, tx);
+      await tx.resource.update({
+        where: { id },
+        data: { status: dto.to as any, rowVersion: { increment: 1 } },
+      });
+      await this.history.record(
+        {
+          tenantId: current.tenantId,
+          objectType: 'Resource',
+          objectId: id,
+          from: current.status,
+          to: dto.to,
+          reason: dto.reason,
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          action: 'RESOURCE_STATUS_CHANGED',
+          object: `Resource:${id}`,
+          unitId: current.unitId,
+          changes: { from: current.status, to: dto.to, reason: dto.reason },
+        },
+        tx,
+      );
+      await this.events.publish(
+        'resource.status_changed',
+        { resourceId: id, from: current.status, to: dto.to },
+        { unitId: current.unitId },
+        tx,
+      );
     });
     return this.get(id);
   }
@@ -165,8 +241,14 @@ export class ResourceService {
   }
 
   /** Carrega o recurso exigindo mesmo tenant e escopo de unidade; senão 404. */
-  private async findScoped(id: string, permission: 'resource:read' | 'resource:write') {
-    const row = await this.prisma.resource.findFirst({ where: { id, tenantId: currentTenantId() }, include: { unit: true } });
+  private async findScoped(
+    id: string,
+    permission: 'resource:read' | 'resource:write',
+  ) {
+    const row = await this.prisma.resource.findFirst({
+      where: { id, tenantId: currentTenantId() },
+      include: { unit: true },
+    });
     if (!row || !canAccessUnit(currentIdentity(), permission, row.unitId)) {
       throw new NotFoundError('Recurso');
     }
@@ -178,7 +260,9 @@ export class ResourceService {
     const validFrom = from ? new Date(from) : null;
     const validTo = to ? new Date(to) : null;
     if (validFrom && validTo && validTo.getTime() <= validFrom.getTime()) {
-      throw new ValidationError('O fim da vigência deve ser posterior ao início.');
+      throw new ValidationError(
+        'O fim da vigência deve ser posterior ao início.',
+      );
     }
     return { validFrom, validTo };
   }
@@ -202,13 +286,20 @@ export class ResourceService {
       validFrom: row.validFrom,
       validTo: row.validTo,
       rowVersion: row.rowVersion,
-      schedulable: row.status === 'ACTIVE' && started && notEnded && row.unit?.status === 'ATIVA',
+      schedulable:
+        row.status === 'ACTIVE' &&
+        started &&
+        notEnded &&
+        row.unit?.status === 'ATIVA',
     };
   }
 
   /** Converte violação de unicidade (código por unidade) em 409. */
   private rethrowUnique(error: unknown): never {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
       throw new ConflictError('Já existe recurso com este código na unidade.');
     }
     throw error;

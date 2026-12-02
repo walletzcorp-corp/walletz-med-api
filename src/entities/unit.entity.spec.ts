@@ -10,16 +10,27 @@ describe('UnitRules', () => {
   it('valida UF e fuso horário', () => {
     expect(UnitRules.normalizeUf('sp')).toBe('SP');
     expect(() => UnitRules.normalizeUf('XX')).toThrow('UF inválida.');
-    expect(UnitRules.validateTimezone('America/Sao_Paulo')).toBe('America/Sao_Paulo');
-    expect(() => UnitRules.validateTimezone('Mars/Olympus')).toThrow('Fuso horário inválido.');
+    expect(UnitRules.validateTimezone('America/Sao_Paulo')).toBe(
+      'America/Sao_Paulo',
+    );
+    expect(() => UnitRules.validateTimezone('Mars/Olympus')).toThrow(
+      'Fuso horário inválido.',
+    );
   });
 
   it('lista as pendências de ativação sem ativar parcialmente', () => {
-    const pending = UnitRules.activationPending({ unitCode: 'MAT', name: 'Matriz' });
+    const pending = UnitRules.activationPending({
+      unitCode: 'MAT',
+      name: 'Matriz',
+    });
     expect(pending).toEqual(['endereço', 'município', 'UF', 'responsável']);
     const complete = UnitRules.activationPending({
-      unitCode: 'MAT', name: 'Matriz', address: 'Rua A, 1', municipality: 'São Paulo',
-      uf: 'SP', responsibleName: 'Dra. Teste',
+      unitCode: 'MAT',
+      name: 'Matriz',
+      address: 'Rua A, 1',
+      municipality: 'São Paulo',
+      uf: 'SP',
+      responsibleName: 'Dra. Teste',
     });
     expect(complete).toEqual([]);
   });

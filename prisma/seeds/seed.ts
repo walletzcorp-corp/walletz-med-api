@@ -209,18 +209,24 @@ async function bootstrapPlatform() {
   const email = process.env.PLATFORM_ADMIN_EMAIL;
   const password = process.env.PLATFORM_ADMIN_PASSWORD;
   if (!email || !password) {
-    console.log('PLATFORM_ADMIN_EMAIL/PASSWORD não definidos: administrador da plataforma NÃO criado.');
+    console.log(
+      'PLATFORM_ADMIN_EMAIL/PASSWORD não definidos: administrador da plataforma NÃO criado.',
+    );
     return;
   }
   if (password.length < 10) {
     throw new Error('PLATFORM_ADMIN_PASSWORD deve ter ao menos 10 caracteres.');
   }
-  const existing = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
+  const existing = await prisma.user.findUnique({
+    where: { email: email.toLowerCase() },
+  });
   if (existing) {
     console.log('Administrador da plataforma já existe.');
     return;
   }
-  const tenant = await prisma.tenant.create({ data: { key: randomBytes(32).toString('hex') } });
+  const tenant = await prisma.tenant.create({
+    data: { key: randomBytes(32).toString('hex') },
+  });
   const user = await prisma.user.create({
     data: {
       tenantId: tenant.id,
@@ -230,7 +236,9 @@ async function bootstrapPlatform() {
       passwordHash: await bcrypt.hash(password, 11),
     },
   });
-  await prisma.membership.create({ data: { tenantId: tenant.id, userId: user.id, role: 'PLATFORM_ADMIN' } });
+  await prisma.membership.create({
+    data: { tenantId: tenant.id, userId: user.id, role: 'PLATFORM_ADMIN' },
+  });
   await prisma.audit.create({
     data: {
       tenantId: tenant.id,

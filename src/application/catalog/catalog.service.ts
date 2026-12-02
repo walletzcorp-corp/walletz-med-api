@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { currentIdentity, currentTenantId } from '../../common/context/request-context';
-import { ConflictError, NotFoundError, ValidationError } from '../../common/errors/common.errors';
-import { assertTransition, CONFIG_TRANSITIONS } from '../../common/state/state-machine';
+import {
+  currentIdentity,
+  currentTenantId,
+} from '../../common/context/request-context';
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from '../../common/errors/common.errors';
+import {
+  assertTransition,
+  CONFIG_TRANSITIONS,
+} from '../../common/state/state-machine';
 import { OrganizationRules } from '../../entities/organization.entity';
 import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
@@ -37,7 +47,9 @@ export class CatalogService {
 
   /** Lista versões do catálogo com busca e filtros. */
   async list(query: ListServicesQueryDto) {
-    const where: Prisma.CatalogServiceWhereInput = { tenantId: currentTenantId() };
+    const where: Prisma.CatalogServiceWhereInput = {
+      tenantId: currentTenantId(),
+    };
     if (query.kind) where.kind = query.kind as any;
     if (query.status) where.status = query.status as any;
     if (query.q) {
@@ -56,7 +68,10 @@ export class CatalogService {
       }),
       this.prisma.catalogService.count({ where }),
     ]);
-    return { data: rows.map((row) => this.toResponse(row)), meta: buildMeta(query.page, query.limit, total) };
+    return {
+      data: rows.map((row) => this.toResponse(row)),
+      meta: buildMeta(query.page, query.limit, total),
+    };
   }
 
   /** Detalhe de uma versão, com suas regras de preço. */
@@ -70,9 +85,13 @@ export class CatalogService {
     OrganizationRules.assertAllowsBusinessOperations(org.status);
     const code = dto.code.trim().toUpperCase();
     const specialtyId = await this.validSpecialty(dto.specialtyId);
-    const existing = await this.prisma.catalogService.count({ where: { tenantId: org.tenantId, code } });
+    const existing = await this.prisma.catalogService.count({
+      where: { tenantId: org.tenantId, code },
+    });
     if (existing > 0) {
-      throw new ConflictError('Já existe serviço com este código. Crie uma nova versão.');
+      throw new ConflictError(
+        'Já existe serviço com este código. Crie uma nova versão.',
+      );
     }
     const created = await this.prisma.$transaction(async (tx) => {
       const service = await tx.catalogService.create({
@@ -87,8 +106,25 @@ export class CatalogService {
           specialtyId,
         },
       });
-      await this.history.record({ tenantId: org.tenantId, objectType: 'CatalogService', objectId: service.id, from: null, to: 'DRAFT', reason: 'Criação' }, tx);
-      await this.audit.record({ action: 'CATALOG_CREATED', object: `CatalogService:${service.id}`, changes: { code, kind: dto.kind, name: dto.name } }, tx);
+      await this.history.record(
+        {
+          tenantId: org.tenantId,
+          objectType: 'CatalogService',
+          objectId: service.id,
+          from: null,
+          to: 'DRAFT',
+          reason: 'Criação',
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          action: 'CATALOG_CREATED',
+          object: `CatalogService:${service.id}`,
+          changes: { code, kind: dto.kind, name: dto.name },
+        },
+        tx,
+      );
       return service;
     });
     return this.get(created.id);
@@ -98,16 +134,29 @@ export class CatalogService {
   async update(id: string, dto: UpdateServiceDto) {
     const current = await this.findInTenant(id);
     if (current.status !== 'DRAFT') {
-      throw new ConflictError('Somente versões em Rascunho podem ser editadas. Crie uma nova versão.');
+      throw new ConflictError(
+        'Somente versões em Rascunho podem ser editadas. Crie uma nova versão.',
+      );
     }
     const data: Prisma.CatalogServiceUncheckedUpdateInput = {};
-    if (dto.name !== undefined) data.name = OrganizationRules.requireText(dto.name, 'Nome');
-    if (dto.durationMinutes !== undefined) data.durationMinutes = dto.durationMinutes;
-    if (dto.requirements !== undefined) data.requirements = dto.requirements.trim();
-    if (dto.specialtyId !== undefined) data.specialtyId = await this.validSpecialty(dto.specialtyId);
+    if (dto.name !== undefined)
+      data.name = OrganizationRules.requireText(dto.name, 'Nome');
+    if (dto.durationMinutes !== undefined)
+      data.durationMinutes = dto.durationMinutes;
+    if (dto.requirements !== undefined)
+      data.requirements = dto.requirements.trim();
+    if (dto.specialtyId !== undefined)
+      data.specialtyId = await this.validSpecialty(dto.specialtyId);
     await this.prisma.$transaction(async (tx) => {
       await tx.catalogService.update({ where: { id }, data });
-      await this.audit.record({ action: 'CATALOG_UPDATED', object: `CatalogService:${id}`, changes: dto }, tx);
+      await this.audit.record(
+        {
+          action: 'CATALOG_UPDATED',
+          object: `CatalogService:${id}`,
+          changes: dto,
+        },
+        tx,
+      );
     });
     return this.get(id);
   }
@@ -116,13 +165,17 @@ export class CatalogService {
   async addPrice(id: string, dto: CreatePriceDto) {
     const service = await this.findInTenant(id);
     if (service.status === 'PUBLISHED' || service.status === 'SUPERSEDED') {
-      throw new ConflictError('Versão publicada não aceita novos preços. Crie uma nova versão.');
+      throw new ConflictError(
+        'Versão publicada não aceita novos preços. Crie uma nova versão.',
+      );
     }
     const org = await this.orgContext.currentOrganization();
     const validFrom = new Date(dto.validFrom);
     const validTo = dto.validTo ? new Date(dto.validTo) : null;
     if (validTo !== null && validTo.getTime() <= validFrom.getTime()) {
-      throw new ValidationError('O fim da vigência deve ser posterior ao início.');
+      throw new ValidationError(
+        'O fim da vigência deve ser posterior ao início.',
+      );
     }
     const payerType = dto.payerType.trim().toUpperCase();
     await this.assertNoPriceOverlap(id, payerType, validFrom, validTo);
@@ -138,7 +191,14 @@ export class CatalogService {
           validTo,
         },
       });
-      await this.audit.record({ action: 'PRICE_ADDED', object: `PriceRule:${price.id}`, changes: { serviceId: id, amountCents: dto.amountCents, payerType } }, tx);
+      await this.audit.record(
+        {
+          action: 'PRICE_ADDED',
+          object: `PriceRule:${price.id}`,
+          changes: { serviceId: id, amountCents: dto.amountCents, payerType },
+        },
+        tx,
+      );
     });
     return this.get(id);
   }
@@ -146,16 +206,41 @@ export class CatalogService {
   /** Aprova uma versão em Rascunho (exige ao menos um preço). */
   async approve(id: string) {
     const service = await this.findInTenant(id);
-    assertTransition(CONFIG_TRANSITIONS, service.status, 'APPROVED', 'catálogo');
+    assertTransition(
+      CONFIG_TRANSITIONS,
+      service.status,
+      'APPROVED',
+      'catálogo',
+    );
     if (service.priceRules.length === 0) {
-      throw new ValidationError('Cadastre ao menos uma regra de preço antes de aprovar.');
+      throw new ValidationError(
+        'Cadastre ao menos uma regra de preço antes de aprovar.',
+      );
     }
     const approver = currentIdentity().userId;
     await this.prisma.$transaction(async (tx) => {
-      await tx.catalogService.update({ where: { id }, data: { status: 'APPROVED', approvedBy: approver } });
-      await tx.priceRule.updateMany({ where: { serviceId: id, tenantId: service.tenantId }, data: { approvedBy: approver } });
-      await this.history.record({ tenantId: service.tenantId, objectType: 'CatalogService', objectId: id, from: 'DRAFT', to: 'APPROVED' }, tx);
-      await this.audit.record({ action: 'CATALOG_APPROVED', object: `CatalogService:${id}` }, tx);
+      await tx.catalogService.update({
+        where: { id },
+        data: { status: 'APPROVED', approvedBy: approver },
+      });
+      await tx.priceRule.updateMany({
+        where: { serviceId: id, tenantId: service.tenantId },
+        data: { approvedBy: approver },
+      });
+      await this.history.record(
+        {
+          tenantId: service.tenantId,
+          objectType: 'CatalogService',
+          objectId: id,
+          from: 'DRAFT',
+          to: 'APPROVED',
+        },
+        tx,
+      );
+      await this.audit.record(
+        { action: 'CATALOG_APPROVED', object: `CatalogService:${id}` },
+        tx,
+      );
     });
     return this.get(id);
   }
@@ -166,20 +251,66 @@ export class CatalogService {
    */
   async publish(id: string, dto: PublishServiceDto) {
     const service = await this.findInTenant(id);
-    assertTransition(CONFIG_TRANSITIONS, service.status, 'PUBLISHED', 'catálogo');
+    assertTransition(
+      CONFIG_TRANSITIONS,
+      service.status,
+      'PUBLISHED',
+      'catálogo',
+    );
     const validFrom = new Date(dto.validFrom ?? Date.now());
     await this.prisma.$transaction(async (tx) => {
       const previous = await tx.catalogService.findMany({
-        where: { tenantId: service.tenantId, code: service.code, status: 'PUBLISHED' },
+        where: {
+          tenantId: service.tenantId,
+          code: service.code,
+          status: 'PUBLISHED',
+        },
       });
       for (const old of previous) {
-        await tx.catalogService.update({ where: { id: old.id }, data: { status: 'SUPERSEDED', validTo: validFrom } });
-        await this.history.record({ tenantId: service.tenantId, objectType: 'CatalogService', objectId: old.id, from: 'PUBLISHED', to: 'SUPERSEDED', reason: `Substituída pela versão ${service.version}` }, tx);
+        await tx.catalogService.update({
+          where: { id: old.id },
+          data: { status: 'SUPERSEDED', validTo: validFrom },
+        });
+        await this.history.record(
+          {
+            tenantId: service.tenantId,
+            objectType: 'CatalogService',
+            objectId: old.id,
+            from: 'PUBLISHED',
+            to: 'SUPERSEDED',
+            reason: `Substituída pela versão ${service.version}`,
+          },
+          tx,
+        );
       }
-      await tx.catalogService.update({ where: { id }, data: { status: 'PUBLISHED', validFrom, publishedAt: new Date() } });
-      await this.history.record({ tenantId: service.tenantId, objectType: 'CatalogService', objectId: id, from: 'APPROVED', to: 'PUBLISHED' }, tx);
-      await this.audit.record({ action: 'CATALOG_PUBLISHED', object: `CatalogService:${id}`, changes: { code: service.code, version: service.version } }, tx);
-      await this.events.publish('catalog.published', { serviceId: id, code: service.code, version: service.version }, {}, tx);
+      await tx.catalogService.update({
+        where: { id },
+        data: { status: 'PUBLISHED', validFrom, publishedAt: new Date() },
+      });
+      await this.history.record(
+        {
+          tenantId: service.tenantId,
+          objectType: 'CatalogService',
+          objectId: id,
+          from: 'APPROVED',
+          to: 'PUBLISHED',
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          action: 'CATALOG_PUBLISHED',
+          object: `CatalogService:${id}`,
+          changes: { code: service.code, version: service.version },
+        },
+        tx,
+      );
+      await this.events.publish(
+        'catalog.published',
+        { serviceId: id, code: service.code, version: service.version },
+        {},
+        tx,
+      );
     });
     return this.get(id);
   }
@@ -188,13 +319,21 @@ export class CatalogService {
   async newVersion(id: string) {
     const source = await this.findInTenant(id);
     if (source.status !== 'PUBLISHED') {
-      throw new ConflictError('Só é possível versionar a partir de uma versão publicada.');
+      throw new ConflictError(
+        'Só é possível versionar a partir de uma versão publicada.',
+      );
     }
     const open = await this.prisma.catalogService.count({
-      where: { tenantId: source.tenantId, code: source.code, status: { in: ['DRAFT', 'APPROVED'] } },
+      where: {
+        tenantId: source.tenantId,
+        code: source.code,
+        status: { in: ['DRAFT', 'APPROVED'] },
+      },
     });
     if (open > 0) {
-      throw new ConflictError('Já existe uma nova versão em andamento para este serviço.');
+      throw new ConflictError(
+        'Já existe uma nova versão em andamento para este serviço.',
+      );
     }
     const latest = await this.prisma.catalogService.aggregate({
       where: { tenantId: source.tenantId, code: source.code },
@@ -226,8 +365,25 @@ export class CatalogService {
           },
         });
       }
-      await this.history.record({ tenantId: source.tenantId, objectType: 'CatalogService', objectId: copy.id, from: null, to: 'DRAFT', reason: `Nova versão de ${source.version}` }, tx);
-      await this.audit.record({ action: 'CATALOG_VERSION_CREATED', object: `CatalogService:${copy.id}`, changes: { code: source.code, version: copy.version } }, tx);
+      await this.history.record(
+        {
+          tenantId: source.tenantId,
+          objectType: 'CatalogService',
+          objectId: copy.id,
+          from: null,
+          to: 'DRAFT',
+          reason: `Nova versão de ${source.version}`,
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          action: 'CATALOG_VERSION_CREATED',
+          object: `CatalogService:${copy.id}`,
+          changes: { code: source.code, version: copy.version },
+        },
+        tx,
+      );
       return copy;
     });
     return this.get(created.id);
@@ -243,7 +399,10 @@ export class CatalogService {
   private async findInTenant(id: string) {
     const row = await this.prisma.catalogService.findFirst({
       where: { id, tenantId: currentTenantId() },
-      include: { priceRules: { orderBy: { validFrom: 'asc' } }, specialty: true },
+      include: {
+        priceRules: { orderBy: { validFrom: 'asc' } },
+        specialty: true,
+      },
     });
     if (!row) {
       throw new NotFoundError('Serviço');
@@ -256,7 +415,9 @@ export class CatalogService {
     if (!id) {
       return null;
     }
-    const found = await this.prisma.specialty.findFirst({ where: { id, tenantId: currentTenantId(), active: true } });
+    const found = await this.prisma.specialty.findFirst({
+      where: { id, tenantId: currentTenantId(), active: true },
+    });
     if (!found) {
       throw new ValidationError('Especialidade inválida ou inativa.');
     }
@@ -264,15 +425,24 @@ export class CatalogService {
   }
 
   /** Impede duas regras do mesmo pagador com vigências sobrepostas. */
-  private async assertNoPriceOverlap(serviceId: string, payerType: string, from: Date, to: Date | null) {
-    const others = await this.prisma.priceRule.findMany({ where: { serviceId, tenantId: currentTenantId(), payerType } });
+  private async assertNoPriceOverlap(
+    serviceId: string,
+    payerType: string,
+    from: Date,
+    to: Date | null,
+  ) {
+    const others = await this.prisma.priceRule.findMany({
+      where: { serviceId, tenantId: currentTenantId(), payerType },
+    });
     const newEnd = to?.getTime() ?? FAR_FUTURE;
     const overlaps = others.some((other) => {
       const otherEnd = other.validTo?.getTime() ?? FAR_FUTURE;
       return from.getTime() < otherEnd && other.validFrom.getTime() < newEnd;
     });
     if (overlaps) {
-      throw new ConflictError('Já existe preço para este pagador com vigência sobreposta.');
+      throw new ConflictError(
+        'Já existe preço para este pagador com vigência sobreposta.',
+      );
     }
   }
 
@@ -280,7 +450,11 @@ export class CatalogService {
   private toResponse(row: any) {
     let specialty: any = null;
     if (row.specialty) {
-      specialty = { id: row.specialty.id, code: row.specialty.code, name: row.specialty.name };
+      specialty = {
+        id: row.specialty.id,
+        code: row.specialty.code,
+        name: row.specialty.name,
+      };
     }
     return {
       id: row.id,

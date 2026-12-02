@@ -25,12 +25,20 @@ export class FakeCnpjProvider implements CnpjLookupProvider {
   /** Devolve dados fictícios, "não encontrado" ou falha, conforme o modo. */
   async lookup(): Promise<CnpjRegistration | null> {
     if (this.mode === 'down') {
-      throw new ServiceUnavailableError('Provedor de consulta de CNPJ indisponível.');
+      throw new ServiceUnavailableError(
+        'Provedor de consulta de CNPJ indisponível.',
+      );
     }
     if (this.mode === 'notfound') {
       return null;
     }
-    return { legalName: 'EMPRESA FICTICIA LTDA', tradeName: 'Ficticia', situation: 'ATIVA', municipality: 'São Paulo', uf: 'SP' };
+    return {
+      legalName: 'EMPRESA FICTICIA LTDA',
+      tradeName: 'Ficticia',
+      situation: 'ATIVA',
+      municipality: 'São Paulo',
+      uf: 'SP',
+    };
   }
 }
 
@@ -64,8 +72,14 @@ export async function createTestContext(): Promise<TestContext> {
   await app.init();
   const http = () => request(app.getHttpServer());
   const prisma = app.get(PrismaService);
-  const platformToken = await loginToken(http, PLATFORM_EMAIL, PLATFORM_PASSWORD);
-  const regional = await prisma.regionalConfiguration.findUniqueOrThrow({ where: { code: 'BR_SP' } });
+  const platformToken = await loginToken(
+    http,
+    PLATFORM_EMAIL,
+    PLATFORM_PASSWORD,
+  );
+  const regional = await prisma.regionalConfiguration.findUniqueOrThrow({
+    where: { code: 'BR_SP' },
+  });
   return { app, prisma, fake, http, platformToken, regionalId: regional.id };
 }
 
@@ -76,9 +90,13 @@ export async function loginToken(
   password: string,
   mfaCode?: string,
 ): Promise<string> {
-  const res = await http().post('/auth/login').send({ email, password, mfaCode });
+  const res = await http()
+    .post('/auth/login')
+    .send({ email, password, mfaCode });
   if (res.status !== 200) {
-    throw new Error(`login falhou (${res.status}): ${JSON.stringify(res.body)}`);
+    throw new Error(
+      `login falhou (${res.status}): ${JSON.stringify(res.body)}`,
+    );
   }
   return res.body.accessToken;
 }
@@ -112,7 +130,11 @@ export function bearer(token: string): { Authorization: string } {
  * Provisiona um tenant pela API (como administrador da plataforma), aceita o convite do
  * administrador e leva a organização até Ativa (Rascunho → Em validação → Ativa).
  */
-export async function onboard(ctx: TestContext, label: string, alphanumeric = false): Promise<Tenant> {
+export async function onboard(
+  ctx: TestContext,
+  label: string,
+  alphanumeric = false,
+): Promise<Tenant> {
   const adminEmail = uniqueEmail(`admin-${label}`);
   const created = await ctx
     .http()
@@ -140,12 +162,18 @@ export async function onboard(ctx: TestContext, label: string, alphanumeric = fa
   }
   const adminToken = await loginToken(ctx.http, adminEmail, PASSWORD);
   for (const to of ['VALIDATING', 'ACTIVE']) {
-    const res = await ctx.http().post('/organization/status').set(bearer(adminToken)).send({ to });
+    const res = await ctx
+      .http()
+      .post('/organization/status')
+      .set(bearer(adminToken))
+      .send({ to });
     if (res.status !== 200) {
       throw new Error(`mudança de estado falhou: ${JSON.stringify(res.body)}`);
     }
   }
-  const admin = await ctx.prisma.user.findUniqueOrThrow({ where: { email: adminEmail } });
+  const admin = await ctx.prisma.user.findUniqueOrThrow({
+    where: { email: adminEmail },
+  });
   return {
     label,
     tenantId: created.body.tenantId,
@@ -157,7 +185,11 @@ export async function onboard(ctx: TestContext, label: string, alphanumeric = fa
 }
 
 /** Cria e ativa uma unidade completa pela API. Devolve o id. */
-export async function createActiveUnit(ctx: TestContext, token: string, code: string): Promise<string> {
+export async function createActiveUnit(
+  ctx: TestContext,
+  token: string,
+  code: string,
+): Promise<string> {
   const created = await ctx
     .http()
     .post('/units')
@@ -173,7 +205,11 @@ export async function createActiveUnit(ctx: TestContext, token: string, code: st
   if (created.status !== 201) {
     throw new Error(`criar unidade falhou: ${JSON.stringify(created.body)}`);
   }
-  const activated = await ctx.http().post(`/units/${created.body.id}/status`).set(bearer(token)).send({ to: 'ATIVA' });
+  const activated = await ctx
+    .http()
+    .post(`/units/${created.body.id}/status`)
+    .set(bearer(token))
+    .send({ to: 'ATIVA' });
   if (activated.status !== 200) {
     throw new Error(`ativar unidade falhou: ${JSON.stringify(activated.body)}`);
   }
@@ -197,7 +233,15 @@ export async function inviteAndLogin(
   if (invited.status !== 201) {
     throw new Error(`convite falhou: ${JSON.stringify(invited.body)}`);
   }
-  await ctx.http().post('/auth/invites/accept').send({ token: invited.body.invite.token, password: PASSWORD });
+  await ctx
+    .http()
+    .post('/auth/invites/accept')
+    .send({ token: invited.body.invite.token, password: PASSWORD });
   const token = await loginToken(ctx.http, email, PASSWORD);
-  return { userId: invited.body.userId as string, email, token, inviteToken: invited.body.invite.token as string };
+  return {
+    userId: invited.body.userId as string,
+    email,
+    token,
+    inviteToken: invited.body.invite.token as string,
+  };
 }

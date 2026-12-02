@@ -1,8 +1,33 @@
 import { ConflictError, ValidationError } from '../common/errors/common.errors';
 
 export const BRAZILIAN_UFS = [
-  'AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA',
-  'PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO',
+  'AC',
+  'AL',
+  'AP',
+  'AM',
+  'BA',
+  'CE',
+  'DF',
+  'ES',
+  'GO',
+  'MA',
+  'MT',
+  'MS',
+  'MG',
+  'PA',
+  'PB',
+  'PR',
+  'PE',
+  'PI',
+  'RJ',
+  'RN',
+  'RS',
+  'RO',
+  'RR',
+  'SC',
+  'SP',
+  'SE',
+  'TO',
 ];
 
 const UNIT_CODE = /^[A-Z0-9][A-Z0-9_-]{1,19}$/;
@@ -21,7 +46,9 @@ export interface UnitFields {
 export class UnitRules {
   /** Normaliza o código (maiúsculo, sem espaços) e valida o formato. */
   static normalizeCode(code: string): string {
-    const value = String(code ?? '').trim().toUpperCase();
+    const value = String(code ?? '')
+      .trim()
+      .toUpperCase();
     if (!UNIT_CODE.test(value)) {
       throw new ValidationError(
         'Código da unidade deve ter 2 a 20 caracteres (letras, números, - ou _).',
@@ -32,7 +59,9 @@ export class UnitRules {
 
   /** Valida UF brasileira e devolve em maiúsculas. */
   static normalizeUf(uf: string): string {
-    const value = String(uf ?? '').trim().toUpperCase();
+    const value = String(uf ?? '')
+      .trim()
+      .toUpperCase();
     if (!BRAZILIAN_UFS.includes(value)) {
       throw new ValidationError('UF inválida.');
     }
@@ -65,7 +94,11 @@ export class UnitRules {
     ];
     for (const [field, label] of required) {
       const value = unit[field];
-      if (value === null || value === undefined || String(value).trim() === '') {
+      if (
+        value === null ||
+        value === undefined ||
+        String(value).trim() === ''
+      ) {
         pending.push(label);
       }
     }

@@ -1,4 +1,10 @@
-import { base32Decode, base32Encode, generateTotpSecret, totpCode, verifyTotp } from './totp';
+import {
+  base32Decode,
+  base32Encode,
+  generateTotpSecret,
+  totpCode,
+  verifyTotp,
+} from './totp';
 
 describe('TOTP (RFC 6238)', () => {
   // Vetor de teste oficial da RFC 6238: segredo ASCII "12345678901234567890".

@@ -2,10 +2,19 @@ import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
-import { IS_PUBLIC, REQUIRED_PERMISSION } from '../../common/security/decorators';
+import {
+  IS_PUBLIC,
+  REQUIRED_PERMISSION,
+} from '../../common/security/decorators';
 import { hasPermission } from '../../common/security/authorization';
-import { CRITICAL_PERMISSIONS, Permission } from '../../common/security/permissions';
-import { ForbiddenError, UnauthorizedError } from '../../common/errors/common.errors';
+import {
+  CRITICAL_PERMISSIONS,
+  Permission,
+} from '../../common/security/permissions';
+import {
+  ForbiddenError,
+  UnauthorizedError,
+} from '../../common/errors/common.errors';
 import { setIdentity } from '../../common/context/request-context';
 import { AuditService } from '../shared/audit.service';
 import { IdentityLoader, TokenPayload } from './identity.loader';
@@ -38,7 +47,10 @@ export class AccessGuard implements CanActivate {
     const identity = await this.loader.load(payload);
     setIdentity(identity);
 
-    const permission = this.reflector.getAllAndOverride<Permission>(REQUIRED_PERMISSION, targets);
+    const permission = this.reflector.getAllAndOverride<Permission>(
+      REQUIRED_PERMISSION,
+      targets,
+    );
     if (!permission) {
       return true;
     }
@@ -51,7 +63,10 @@ export class AccessGuard implements CanActivate {
       throw new ForbiddenError();
     }
     if (CRITICAL_PERMISSIONS.includes(permission)) {
-      await this.mfa.assertCriticalAction(identity, request.header('x-mfa-code'));
+      await this.mfa.assertCriticalAction(
+        identity,
+        request.header('x-mfa-code'),
+      );
     }
     return true;
   }

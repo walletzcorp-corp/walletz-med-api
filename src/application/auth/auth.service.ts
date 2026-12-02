@@ -65,7 +65,8 @@ export class AuthService {
       throw new UnauthorizedError(GENERIC_LOGIN_ERROR);
     }
     const passwordOk =
-      user.passwordHash !== null && (await verifyPassword(password, user.passwordHash));
+      user.passwordHash !== null &&
+      (await verifyPassword(password, user.passwordHash));
     if (!passwordOk || user.status !== 'ACTIVE') {
       await this.registerFailure(user.id, user.failedLogins);
       await audit('LOGIN', 'FAILURE');
@@ -192,9 +193,14 @@ export class AuthService {
   }
 
   /** Conta a falha e bloqueia temporariamente ao atingir o limite. */
-  private async registerFailure(userId: string, currentFailures: number): Promise<void> {
+  private async registerFailure(
+    userId: string,
+    currentFailures: number,
+  ): Promise<void> {
     const failures = currentFailures + 1;
-    const data: { failedLogins: number; lockedUntil?: Date } = { failedLogins: failures };
+    const data: { failedLogins: number; lockedUntil?: Date } = {
+      failedLogins: failures,
+    };
     if (failures >= MAX_FAILED_LOGINS) {
       data.lockedUntil = new Date(Date.now() + LOCK_MINUTES * 60_000);
       data.failedLogins = 0;
@@ -206,12 +212,17 @@ export class AuthService {
   private async assertMfa(
     encryptedSecret: string | null,
     code: string | undefined,
-    audit: (action: string, result: 'SUCCESS' | 'DENIED' | 'FAILURE') => Promise<string>,
+    audit: (
+      action: string,
+      result: 'SUCCESS' | 'DENIED' | 'FAILURE',
+    ) => Promise<string>,
   ): Promise<void> {
     if (!code) {
       throw new MfaRequiredError();
     }
-    const valid = encryptedSecret !== null && verifyTotp(decryptSecret(encryptedSecret), code);
+    const valid =
+      encryptedSecret !== null &&
+      verifyTotp(decryptSecret(encryptedSecret), code);
     if (!valid) {
       await audit('LOGIN_MFA', 'FAILURE');
       throw new UnauthorizedError(GENERIC_LOGIN_ERROR);

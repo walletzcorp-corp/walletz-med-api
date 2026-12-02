@@ -56,7 +56,9 @@ export function totpCode(
   const counter = Math.floor(atMs / 1000 / STEP_SECONDS);
   const message = Buffer.alloc(8);
   message.writeBigUInt64BE(BigInt(counter));
-  const hmac = createHmac('sha1', base32Decode(secretBase32)).update(message).digest();
+  const hmac = createHmac('sha1', base32Decode(secretBase32))
+    .update(message)
+    .digest();
   const offset = hmac[hmac.length - 1] & 0x0f;
   const binary = hmac.readUInt32BE(offset) & 0x7fffffff;
   return String(binary % 10 ** digits).padStart(digits, '0');
@@ -80,7 +82,11 @@ export function verifyTotp(
 }
 
 /** Monta a URI otpauth:// que apps autenticadores leem por QR code. */
-export function otpAuthUri(secret: string, account: string, issuer: string): string {
+export function otpAuthUri(
+  secret: string,
+  account: string,
+  issuer: string,
+): string {
   const label = encodeURIComponent(`${issuer}:${account}`);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(issuer)}`;
 }

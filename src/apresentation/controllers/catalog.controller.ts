@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CatalogService } from '../../application/catalog/catalog.service';
 import { RequirePermission } from '../../common/security/decorators';
@@ -43,7 +53,10 @@ export class CatalogController {
   @Patch(':id')
   @RequirePermission('catalog:write')
   @ApiOperation({ summary: 'Atualizar rascunho' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateServiceDto) {
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateServiceDto,
+  ) {
     return this.catalog.update(id, dto);
   }
 
@@ -51,7 +64,10 @@ export class CatalogController {
   @Post(':id/prices')
   @RequirePermission('catalog:write')
   @ApiOperation({ summary: 'Adicionar preço' })
-  addPrice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreatePriceDto) {
+  addPrice(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreatePriceDto,
+  ) {
     return this.catalog.addPrice(id, dto);
   }
 
@@ -69,7 +85,10 @@ export class CatalogController {
   @HttpCode(200)
   @RequirePermission('catalog:publish')
   @ApiOperation({ summary: 'Publicar versão' })
-  publish(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PublishServiceDto) {
+  publish(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PublishServiceDto,
+  ) {
     return this.catalog.publish(id, dto);
   }
 

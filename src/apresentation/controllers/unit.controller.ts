@@ -1,9 +1,24 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UnitService } from '../../application/unit/unit.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { ChangeStatusDto } from '../dto/organization.dto';
-import { CreateUnitDto, ListUnitsQueryDto, UpdateUnitDto } from '../dto/unit.dto';
+import {
+  CreateUnitDto,
+  ListUnitsQueryDto,
+  UpdateUnitDto,
+} from '../dto/unit.dto';
 
 @ApiTags('Units')
 @Controller('units')
@@ -47,7 +62,10 @@ export class UnitController {
   @HttpCode(200)
   @RequirePermission('unit:status')
   @ApiOperation({ summary: 'Mudar estado da unidade' })
-  changeStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeStatusDto) {
+  changeStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeStatusDto,
+  ) {
     return this.units.changeStatus(id, dto);
   }
 

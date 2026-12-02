@@ -105,7 +105,10 @@ export const CRITICAL_PERMISSIONS: Permission[] = [
 ];
 
 /** Indica se o papel concede a permissão. */
-export function roleHasPermission(role: RoleName, permission: Permission): boolean {
+export function roleHasPermission(
+  role: RoleName,
+  permission: Permission,
+): boolean {
   const granted = ROLE_PERMISSIONS[role] ?? [];
   return granted.includes(permission);
 }

@@ -50,6 +50,10 @@ export interface PaginatedResult<T> {
 }
 
 /** Monta o bloco "meta" de uma resposta paginada. */
-export function buildMeta(page: number, limit: number, total: number): PaginationMetaDto {
+export function buildMeta(
+  page: number,
+  limit: number,
+  total: number,
+): PaginationMetaDto {
   return { page, limit, total, totalPages: Math.ceil(total / limit) };
 }

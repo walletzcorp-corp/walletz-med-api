@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { currentTenantId } from '../../common/context/request-context';
-import { ConflictError, NotFoundError } from '../../common/errors/common.errors';
+import {
+  ConflictError,
+  NotFoundError,
+} from '../../common/errors/common.errors';
 
 /** Acesso à organização do tenant ativo e utilitários de concorrência otimista. */
 @Injectable()

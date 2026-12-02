@@ -30,8 +30,8 @@ export class OidcSsoProvider implements SsoProvider {
   isConfigured(): boolean {
     return Boolean(
       process.env.SSO_OIDC_ISSUER &&
-        process.env.SSO_OIDC_CLIENT_ID &&
-        process.env.SSO_OIDC_CLIENT_SECRET,
+      process.env.SSO_OIDC_CLIENT_ID &&
+      process.env.SSO_OIDC_CLIENT_SECRET,
     );
   }
 

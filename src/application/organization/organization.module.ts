@@ -23,7 +23,12 @@ function selectProvider(): CnpjLookupProvider {
 }
 
 @Module({
-  controllers: [OrganizationController, TenantsController, RegionalConfigurationController, AuditController],
+  controllers: [
+    OrganizationController,
+    TenantsController,
+    RegionalConfigurationController,
+    AuditController,
+  ],
   providers: [
     OrganizationService,
     TenantsService,
@@ -31,7 +36,8 @@ function selectProvider(): CnpjLookupProvider {
     { provide: CNPJ_LOOKUP_PROVIDER, useFactory: selectProvider },
     {
       provide: CnpjLookupService,
-      useFactory: (provider: CnpjLookupProvider) => new CnpjLookupService(provider),
+      useFactory: (provider: CnpjLookupProvider) =>
+        new CnpjLookupService(provider),
       inject: [CNPJ_LOOKUP_PROVIDER],
     },
   ],

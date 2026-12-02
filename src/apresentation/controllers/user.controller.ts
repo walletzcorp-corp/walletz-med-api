@@ -1,9 +1,24 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserService } from '../../application/user/user.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { ChangeStatusDto } from '../dto/organization.dto';
-import { AddMembershipDto, InviteUserDto, ListUsersQueryDto, UpdateMembershipDto } from '../dto/user.dto';
+import {
+  AddMembershipDto,
+  InviteUserDto,
+  ListUsersQueryDto,
+  UpdateMembershipDto,
+} from '../dto/user.dto';
 
 @ApiTags('Users')
 @Controller()
@@ -48,7 +63,10 @@ export class UserController {
   @HttpCode(200)
   @RequirePermission('user:manage')
   @ApiOperation({ summary: 'Mudar status do usuário' })
-  changeStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeStatusDto) {
+  changeStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeStatusDto,
+  ) {
     return this.users.changeStatus(id, dto);
   }
 
@@ -64,7 +82,10 @@ export class UserController {
   @Post('users/:id/memberships')
   @RequirePermission('membership:manage')
   @ApiOperation({ summary: 'Adicionar vínculo de acesso' })
-  addMembership(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddMembershipDto) {
+  addMembership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: AddMembershipDto,
+  ) {
     return this.users.addMembership(id, dto);
   }
 
@@ -72,7 +93,10 @@ export class UserController {
   @Patch('memberships/:id')
   @RequirePermission('membership:manage')
   @ApiOperation({ summary: 'Atualizar vínculo de acesso' })
-  updateMembership(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMembershipDto) {
+  updateMembership(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateMembershipDto,
+  ) {
     return this.users.updateMembership(id, dto);
   }
 }

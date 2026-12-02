@@ -1,4 +1,5 @@
-const SENSITIVE_KEY = /pass|senha|token|secret|segredo|hash|mfa|authorization|cookie/i;
+const SENSITIVE_KEY =
+  /pass|senha|token|secret|segredo|hash|mfa|authorization|cookie/i;
 const MAX_STRING = 200;
 
 /**
@@ -20,7 +21,9 @@ export function sanitizeForAudit(value: unknown, depth: number = 0): unknown {
   }
   if (typeof value === 'object') {
     const result: Record<string, unknown> = {};
-    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    for (const [key, item] of Object.entries(
+      value as Record<string, unknown>,
+    )) {
       if (SENSITIVE_KEY.test(key)) {
         result[key] = '[REDACTED]';
       } else {

@@ -7,7 +7,10 @@ import {
   otpAuthUri,
   verifyTotp,
 } from '../../common/security/totp';
-import { ForbiddenError, ValidationError } from '../../common/errors/common.errors';
+import {
+  ForbiddenError,
+  ValidationError,
+} from '../../common/errors/common.errors';
 import { AuditService } from '../shared/audit.service';
 
 const ISSUER = 'Walletz Med';
@@ -40,7 +43,10 @@ export class MfaService {
       where: { id: identity.userId },
       data: { mfaEnabled: true },
     });
-    await this.audit.record({ action: 'MFA_ENABLED', object: `User:${identity.userId}` });
+    await this.audit.record({
+      action: 'MFA_ENABLED',
+      object: `User:${identity.userId}`,
+    });
   }
 
   /** Desativa o MFA mediante código válido. */
@@ -50,7 +56,10 @@ export class MfaService {
       where: { id: identity.userId },
       data: { mfaEnabled: false, mfaSecret: null },
     });
-    await this.audit.record({ action: 'MFA_DISABLED', object: `User:${identity.userId}` });
+    await this.audit.record({
+      action: 'MFA_DISABLED',
+      object: `User:${identity.userId}`,
+    });
   }
 
   /** Confere um código MFA do usuário; lança erro se ausente ou inválido. */
@@ -65,7 +74,10 @@ export class MfaService {
    * Ação crítica (BR-ORG-010): se o ator habilitou MFA, exige código válido
    * no cabeçalho x-mfa-code; sem ele a ação não é executada.
    */
-  async assertCriticalAction(identity: AuthIdentity, code: string | undefined): Promise<void> {
+  async assertCriticalAction(
+    identity: AuthIdentity,
+    code: string | undefined,
+  ): Promise<void> {
     if (!identity.mfaEnabled) {
       return;
     }

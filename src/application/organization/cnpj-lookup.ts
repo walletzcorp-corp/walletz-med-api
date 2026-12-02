@@ -25,7 +25,8 @@ export class BrasilApiCnpjProvider implements CnpjLookupProvider {
 
   /** Consulta GET {CNPJ_LOOKUP_URL}/{cnpj} com timeout; 404 = não encontrado; demais falhas = indisponível. */
   async lookup(cnpj: string): Promise<CnpjRegistration | null> {
-    const baseUrl = process.env.CNPJ_LOOKUP_URL ?? 'https://brasilapi.com.br/api/cnpj/v1';
+    const baseUrl =
+      process.env.CNPJ_LOOKUP_URL ?? 'https://brasilapi.com.br/api/cnpj/v1';
     const timeoutMs = Number(process.env.CNPJ_LOOKUP_TIMEOUT_MS ?? 5000);
     let response: Response;
     try {
@@ -33,13 +34,17 @@ export class BrasilApiCnpjProvider implements CnpjLookupProvider {
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
-      throw new ServiceUnavailableError('Provedor de consulta de CNPJ indisponível.');
+      throw new ServiceUnavailableError(
+        'Provedor de consulta de CNPJ indisponível.',
+      );
     }
     if (response.status === 404) {
       return null;
     }
     if (!response.ok) {
-      throw new ServiceUnavailableError('Provedor de consulta de CNPJ indisponível.');
+      throw new ServiceUnavailableError(
+        'Provedor de consulta de CNPJ indisponível.',
+      );
     }
     const body = (await response.json()) as Record<string, string | null>;
     return {
@@ -58,11 +63,14 @@ export class DisabledCnpjProvider implements CnpjLookupProvider {
 
   /** Informa que a consulta externa não está configurada. */
   async lookup(): Promise<CnpjRegistration | null> {
-    throw new ServiceUnavailableError('Consulta externa de CNPJ não configurada.');
+    throw new ServiceUnavailableError(
+      'Consulta externa de CNPJ não configurada.',
+    );
   }
 }
 
-export type LookupStatus = 'INVALID' | 'NOT_FOUND' | 'FOUND' | 'PROVIDER_UNAVAILABLE';
+export type LookupStatus =
+  'INVALID' | 'NOT_FOUND' | 'FOUND' | 'PROVIDER_UNAVAILABLE';
 
 /** Separa "passou na validação matemática" de "foi encontrado numa fonte externa". */
 @Injectable()
@@ -97,7 +105,11 @@ export class CnpjLookupService {
   }
 
   /** Monta o resultado padrão indicando a fonte da verificação. */
-  private result(status: LookupStatus, cnpj: string, mathematicallyValid: boolean) {
+  private result(
+    status: LookupStatus,
+    cnpj: string,
+    mathematicallyValid: boolean,
+  ) {
     return {
       status,
       cnpj,

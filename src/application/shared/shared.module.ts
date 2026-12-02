@@ -8,7 +8,19 @@ import { OrgContextService } from './org-context.service';
 /** Serviços transversais (auditoria, eventos, histórico, idempotência), disponíveis a todos os módulos. */
 @Global()
 @Module({
-  providers: [AuditService, DomainEventsService, StatusHistoryService, IdempotencyService, OrgContextService],
-  exports: [AuditService, DomainEventsService, StatusHistoryService, IdempotencyService, OrgContextService],
+  providers: [
+    AuditService,
+    DomainEventsService,
+    StatusHistoryService,
+    IdempotencyService,
+    OrgContextService,
+  ],
+  exports: [
+    AuditService,
+    DomainEventsService,
+    StatusHistoryService,
+    IdempotencyService,
+    OrgContextService,
+  ],
 })
 export class SharedModule {}

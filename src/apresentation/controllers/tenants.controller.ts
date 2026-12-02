@@ -1,8 +1,21 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { TenantsService } from '../../application/tenant/tenants.service';
 import { RequirePermission } from '../../common/security/decorators';
-import { CreateTenantDto, UpdateTenantStatusDto } from '../dto/organization.dto';
+import {
+  CreateTenantDto,
+  UpdateTenantStatusDto,
+} from '../dto/organization.dto';
 
 /** Provisionamento de tenants: exclusivo do administrador da plataforma. */
 @ApiTags('Tenants')
@@ -14,7 +27,10 @@ export class TenantsController {
   @Post()
   @RequirePermission('tenant:provision')
   @ApiOperation({ summary: 'Provisionar tenant e organização' })
-  create(@Body() dto: CreateTenantDto, @Headers('idempotency-key') key?: string) {
+  create(
+    @Body() dto: CreateTenantDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
     return this.tenants.create(dto, key);
   }
 
@@ -31,7 +47,10 @@ export class TenantsController {
   @HttpCode(200)
   @RequirePermission('tenant:provision')
   @ApiOperation({ summary: 'Suspender/reativar tenant' })
-  updateStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTenantStatusDto) {
+  updateStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateTenantStatusDto,
+  ) {
     return this.tenants.updateStatus(id, dto);
   }
 }

@@ -6,7 +6,11 @@ import { requestContextMiddleware } from './common/context/request-context';
 export function configureApp(app: INestApplication): void {
   app.use(requestContextMiddleware);
   app.useGlobalPipes(
-    new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
   );
   app.useGlobalFilters(new DomainExceptionFilter());
 }

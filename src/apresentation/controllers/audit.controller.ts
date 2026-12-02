@@ -7,13 +7,19 @@ import { RequirePermission } from '../../common/security/decorators';
 import { PaginationQueryDto } from '../dto/pagination.dto';
 
 class AuditQueryDto extends PaginationQueryDto {
-  @IsOptional() @IsString() @MaxLength(60)
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
   action?: string;
 
-  @IsOptional() @IsString() @MaxLength(40)
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
   from?: string;
 
-  @IsOptional() @IsString() @MaxLength(40)
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
   to?: string;
 }
 

@@ -1,4 +1,9 @@
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from 'node:crypto';
 
 /** Chave de 32 bytes derivada do segredo de criptografia configurado no ambiente. */
 function key(): Buffer {
@@ -20,10 +25,14 @@ export function encryptSecret(plain: string): string {
 
 /** Descriptografa um texto produzido por encryptSecret. */
 export function decryptSecret(payload: string): string {
-  const [iv, tag, data] = payload.split('.').map((part) => Buffer.from(part, 'base64'));
+  const [iv, tag, data] = payload
+    .split('.')
+    .map((part) => Buffer.from(part, 'base64'));
   const decipher = createDecipheriv('aes-256-gcm', key(), iv);
   decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  return Buffer.concat([decipher.update(data), decipher.final()]).toString(
+    'utf8',
+  );
 }
 
 /** Hash SHA-256 em hex (usado para guardar só o hash dos tokens de convite). */

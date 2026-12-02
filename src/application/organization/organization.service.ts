@@ -2,19 +2,36 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { currentTenantId } from '../../common/context/request-context';
-import { ConflictError, ValidationError } from '../../common/errors/common.errors';
-import { assertTransition, ORGANIZATION_TRANSITIONS } from '../../common/state/state-machine';
+import {
+  ConflictError,
+  ValidationError,
+} from '../../common/errors/common.errors';
+import {
+  assertTransition,
+  ORGANIZATION_TRANSITIONS,
+} from '../../common/state/state-machine';
 import { OrganizationRules } from '../../entities/organization.entity';
 import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
 import { OrgContextService } from '../shared/org-context.service';
 import { StatusHistoryService } from '../shared/status-history.service';
-import { ChangeStatusDto, UpdateOrganizationDto } from '../../apresentation/dto/organization.dto';
+import {
+  ChangeStatusDto,
+  UpdateOrganizationDto,
+} from '../../apresentation/dto/organization.dto';
 import { CnpjLookupService } from './cnpj-lookup';
 
 const TRACKED_FIELDS = [
-  'legalName', 'tradeName', 'cnpjDigits', 'taxProfile', 'regionalConfigId',
-  'contactEmail', 'contactPhone', 'brandPrimaryColor', 'brandLogoUrl', 'customDomain',
+  'legalName',
+  'tradeName',
+  'cnpjDigits',
+  'taxProfile',
+  'regionalConfigId',
+  'contactEmail',
+  'contactPhone',
+  'brandPrimaryColor',
+  'brandLogoUrl',
+  'customDomain',
 ] as const;
 
 /** Casos de uso da organização do tenant ativo. */
@@ -47,15 +64,28 @@ export class OrganizationService {
     try {
       await this.prisma.$transaction(async (tx) => {
         const result = await tx.organization.updateMany({
-          where: { id: current.id, tenantId: current.tenantId, rowVersion: dto.rowVersion },
+          where: {
+            id: current.id,
+            tenantId: current.tenantId,
+            rowVersion: dto.rowVersion,
+          },
           data: { ...data, rowVersion: { increment: 1 } },
         });
         this.orgContext.assertUpdated(result.count);
         await this.audit.record(
-          { action: 'ORGANIZATION_UPDATED', object: `Organization:${current.id}`, changes },
+          {
+            action: 'ORGANIZATION_UPDATED',
+            object: `Organization:${current.id}`,
+            changes,
+          },
           tx,
         );
-        await this.events.publish('organization.updated', { organizationId: current.id, fields: Object.keys(changes) }, {}, tx);
+        await this.events.publish(
+          'organization.updated',
+          { organizationId: current.id, fields: Object.keys(changes) },
+          {},
+          tx,
+        );
       });
     } catch (error) {
       this.rethrowUnique(error);
@@ -69,7 +99,12 @@ export class OrganizationService {
    */
   async changeStatus(dto: ChangeStatusDto) {
     const current = await this.orgContext.currentOrganization();
-    assertTransition(ORGANIZATION_TRANSITIONS, current.status, dto.to, 'organização');
+    assertTransition(
+      ORGANIZATION_TRANSITIONS,
+      current.status,
+      dto.to,
+      'organização',
+    );
     if (dto.to === 'SUSPENDED' || dto.to === 'CLOSED') {
       OrganizationRules.assertReason(dto.reason);
     }
@@ -82,14 +117,30 @@ export class OrganizationService {
         data: { status: dto.to as any, rowVersion: { increment: 1 } },
       });
       await this.history.record(
-        { tenantId: current.tenantId, objectType: 'Organization', objectId: current.id, from: current.status, to: dto.to, reason: dto.reason },
+        {
+          tenantId: current.tenantId,
+          objectType: 'Organization',
+          objectId: current.id,
+          from: current.status,
+          to: dto.to,
+          reason: dto.reason,
+        },
         tx,
       );
       await this.audit.record(
-        { action: 'ORGANIZATION_STATUS_CHANGED', object: `Organization:${current.id}`, changes: { from: current.status, to: dto.to, reason: dto.reason } },
+        {
+          action: 'ORGANIZATION_STATUS_CHANGED',
+          object: `Organization:${current.id}`,
+          changes: { from: current.status, to: dto.to, reason: dto.reason },
+        },
         tx,
       );
-      await this.events.publish('organization.status_changed', { organizationId: current.id, from: current.status, to: dto.to }, {}, tx);
+      await this.events.publish(
+        'organization.status_changed',
+        { organizationId: current.id, from: current.status, to: dto.to },
+        {},
+        tx,
+      );
     });
     return this.orgContext.currentOrganization();
   }
@@ -97,7 +148,11 @@ export class OrganizationService {
   /** Histórico de estados da organização do tenant ativo. */
   async getHistory() {
     const organization = await this.orgContext.currentOrganization();
-    return this.history.list(currentTenantId(), 'Organization', organization.id);
+    return this.history.list(
+      currentTenantId(),
+      'Organization',
+      organization.id,
+    );
   }
 
   /** Consulta cadastral de CNPJ (validação matemática + provedor externo configurável). */
@@ -106,13 +161,21 @@ export class OrganizationService {
   }
 
   /** Converte o DTO em dados de persistência, validando e normalizando cada campo informado. */
-  private async buildUpdateData(dto: UpdateOrganizationDto): Promise<Prisma.OrganizationUncheckedUpdateManyInput> {
+  private async buildUpdateData(
+    dto: UpdateOrganizationDto,
+  ): Promise<Prisma.OrganizationUncheckedUpdateManyInput> {
     const data: Record<string, unknown> = {};
     if (dto.legalName !== undefined) {
-      data.legalName = OrganizationRules.requireText(dto.legalName, 'Razão social');
+      data.legalName = OrganizationRules.requireText(
+        dto.legalName,
+        'Razão social',
+      );
     }
     if (dto.tradeName !== undefined) {
-      data.tradeName = OrganizationRules.requireText(dto.tradeName, 'Nome fantasia');
+      data.tradeName = OrganizationRules.requireText(
+        dto.tradeName,
+        'Nome fantasia',
+      );
     }
     if (dto.cnpj !== undefined) {
       data.cnpjDigits = OrganizationRules.normalizeCnpj(dto.cnpj);
@@ -131,30 +194,46 @@ export class OrganizationService {
       brandLogoUrl: dto.brandLogoUrl,
       customDomain: dto.customDomain,
     });
-    return { ...data, ...branding } as Prisma.OrganizationUncheckedUpdateManyInput;
+    return {
+      ...data,
+      ...branding,
+    } as Prisma.OrganizationUncheckedUpdateManyInput;
   }
 
   /** Confere se a configuração regional existe e está ativa. */
   private async assertRegionalConfig(id: string): Promise<void> {
-    const config = await this.prisma.regionalConfiguration.findUnique({ where: { id } });
+    const config = await this.prisma.regionalConfiguration.findUnique({
+      where: { id },
+    });
     if (!config || !config.active) {
-      throw new ValidationError('Configuração regional inválida ou indisponível.');
+      throw new ValidationError(
+        'Configuração regional inválida ou indisponível.',
+      );
     }
   }
 
   /** Checklist de ativação da organização: dados fiscais, contato e configuração regional. */
-  private assertReadyToActivate(org: { legalName: string; tradeName: string; contactEmail: string | null }): void {
+  private assertReadyToActivate(org: {
+    legalName: string;
+    tradeName: string;
+    contactEmail: string | null;
+  }): void {
     const pending: string[] = [];
     if (!org.legalName) pending.push('razão social');
     if (!org.tradeName) pending.push('nome fantasia');
     if (!org.contactEmail) pending.push('e-mail de contato');
     if (pending.length > 0) {
-      throw new ValidationError(`Não é possível ativar. Pendências: ${pending.join(', ')}.`);
+      throw new ValidationError(
+        `Não é possível ativar. Pendências: ${pending.join(', ')}.`,
+      );
     }
   }
 
   /** Calcula, para os campos alterados, o valor anterior e o novo. */
-  private diff(current: Record<string, any>, data: Record<string, any>): Record<string, unknown> {
+  private diff(
+    current: Record<string, any>,
+    data: Record<string, any>,
+  ): Record<string, unknown> {
     const changes: Record<string, unknown> = {};
     for (const field of TRACKED_FIELDS) {
       if (data[field] !== undefined && data[field] !== current[field]) {
@@ -166,7 +245,10 @@ export class OrganizationService {
 
   /** Converte violação de unicidade (CNPJ/domínio) em conflito sem revelar o outro cadastro. */
   private rethrowUnique(error: unknown): never {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
       throw new ConflictError('CNPJ ou domínio não disponível para cadastro.');
     }
     throw error;

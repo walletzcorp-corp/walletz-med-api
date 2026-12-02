@@ -42,14 +42,23 @@ export class OrganizationRules {
     if (input.contactPhone !== undefined) {
       result.contactPhone = input.contactPhone;
     }
-    if (input.brandPrimaryColor !== undefined && input.brandPrimaryColor !== null) {
-      result.brandPrimaryColor = OrganizationRules.validateColor(input.brandPrimaryColor);
+    if (
+      input.brandPrimaryColor !== undefined &&
+      input.brandPrimaryColor !== null
+    ) {
+      result.brandPrimaryColor = OrganizationRules.validateColor(
+        input.brandPrimaryColor,
+      );
     }
     if (input.brandLogoUrl !== undefined && input.brandLogoUrl !== null) {
-      result.brandLogoUrl = OrganizationRules.validateHttpsUrl(input.brandLogoUrl);
+      result.brandLogoUrl = OrganizationRules.validateHttpsUrl(
+        input.brandLogoUrl,
+      );
     }
     if (input.customDomain !== undefined && input.customDomain !== null) {
-      result.customDomain = OrganizationRules.validateDomain(input.customDomain);
+      result.customDomain = OrganizationRules.validateDomain(
+        input.customDomain,
+      );
     }
     return result;
   }
@@ -89,7 +98,9 @@ export class OrganizationRules {
   static validateDomain(domain: string): string {
     const value = domain.trim().toLowerCase();
     if (!HOSTNAME.test(value)) {
-      throw new ValidationError('Domínio inválido. Use o formato app.suaclinica.com.br.');
+      throw new ValidationError(
+        'Domínio inválido. Use o formato app.suaclinica.com.br.',
+      );
     }
     return value;
   }
@@ -97,7 +108,9 @@ export class OrganizationRules {
   /** Organização encerrada não aceita nenhuma alteração (histórico permanece). */
   static assertEditable(status: string): void {
     if (status === 'CLOSED') {
-      throw new ConflictError('Organização encerrada não recebe novas operações.');
+      throw new ConflictError(
+        'Organização encerrada não recebe novas operações.',
+      );
     }
   }
 

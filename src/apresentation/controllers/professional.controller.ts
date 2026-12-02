@@ -1,11 +1,27 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ProfessionalService } from '../../application/professional/professional.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { ChangeStatusDto } from '../dto/organization.dto';
 import {
-  CreateLinkDto, CreateProfessionalDto, EligibilityQueryDto, ExpiringQueryDto, ListProfessionalsQueryDto,
-  SpecialtyDto, UpdateProfessionalDto, UpdateSpecialtyDto,
+  CreateLinkDto,
+  CreateProfessionalDto,
+  EligibilityQueryDto,
+  ExpiringQueryDto,
+  ListProfessionalsQueryDto,
+  SpecialtyDto,
+  UpdateProfessionalDto,
+  UpdateSpecialtyDto,
 } from '../dto/professional.dto';
 
 @ApiTags('Professionals')
@@ -49,7 +65,10 @@ export class ProfessionalController {
   @Patch('professionals/:id')
   @RequirePermission('professional:write')
   @ApiOperation({ summary: 'Atualizar profissional' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProfessionalDto) {
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateProfessionalDto,
+  ) {
     return this.professionals.update(id, dto);
   }
 
@@ -65,7 +84,10 @@ export class ProfessionalController {
   @Post('professionals/:id/links')
   @RequirePermission('link:manage')
   @ApiOperation({ summary: 'Criar vínculo' })
-  createLink(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateLinkDto) {
+  createLink(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateLinkDto,
+  ) {
     return this.professionals.createLink(id, dto);
   }
 
@@ -74,7 +96,10 @@ export class ProfessionalController {
   @HttpCode(200)
   @RequirePermission('link:manage')
   @ApiOperation({ summary: 'Mudar estado do vínculo' })
-  linkStatus(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ChangeStatusDto) {
+  linkStatus(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChangeStatusDto,
+  ) {
     return this.professionals.changeLinkStatus(id, dto);
   }
 
@@ -82,8 +107,15 @@ export class ProfessionalController {
   @Get('professionals/:id/eligibility')
   @RequirePermission('professional:read')
   @ApiOperation({ summary: 'Elegibilidade do profissional' })
-  eligibility(@Param('id', ParseUUIDPipe) id: string, @Query() query: EligibilityQueryDto) {
-    return this.professionals.eligibility(id, query.unitId, new Date(query.at ?? Date.now()));
+  eligibility(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: EligibilityQueryDto,
+  ) {
+    return this.professionals.eligibility(
+      id,
+      query.unitId,
+      new Date(query.at ?? Date.now()),
+    );
   }
 
   /** Lista especialidades. */
@@ -106,7 +138,10 @@ export class ProfessionalController {
   @Patch('specialties/:id')
   @RequirePermission('catalog:write')
   @ApiOperation({ summary: 'Atualizar especialidade' })
-  updateSpecialty(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSpecialtyDto) {
+  updateSpecialty(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateSpecialtyDto,
+  ) {
     return this.professionals.updateSpecialty(id, dto);
   }
 }
