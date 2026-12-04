@@ -11,6 +11,7 @@ import {
   ORGANIZATION_TRANSITIONS,
 } from '../../common/state/state-machine';
 import { OrganizationRules } from '../../entities/organization.entity';
+import { UnitRules } from '../../entities/unit.entity';
 import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
 import { OrgContextService } from '../shared/org-context.service';
@@ -29,9 +30,14 @@ const TRACKED_FIELDS = [
   'regionalConfigId',
   'contactEmail',
   'contactPhone',
-  'brandPrimaryColor',
-  'brandLogoUrl',
-  'customDomain',
+  'website',
+  'zipCode',
+  'street',
+  'streetNumber',
+  'complement',
+  'district',
+  'city',
+  'state',
 ] as const;
 
 /** Casos de uso da organização do tenant ativo. */
@@ -58,7 +64,7 @@ export class OrganizationService {
   async update(dto: UpdateOrganizationDto) {
     const current = await this.orgContext.currentOrganization();
     OrganizationRules.assertEditable(current.status);
-    const data = await this.buildUpdateData(dto);
+    const data = await this.buildUpdateData(dto, current.addressSource);
     const changes = this.diff(current, data);
 
     try {
@@ -163,6 +169,7 @@ export class OrganizationService {
   /** Converte o DTO em dados de persistência, validando e normalizando cada campo informado. */
   private async buildUpdateData(
     dto: UpdateOrganizationDto,
+    addressSource: string,
   ): Promise<Prisma.OrganizationUncheckedUpdateManyInput> {
     const data: Record<string, unknown> = {};
     if (dto.legalName !== undefined) {
@@ -187,17 +194,53 @@ export class OrganizationService {
       await this.assertRegionalConfig(dto.regionalConfigId);
       data.regionalConfigId = dto.regionalConfigId;
     }
-    const branding = OrganizationRules.validateBranding({
+    const contact = OrganizationRules.validateContact({
       contactEmail: dto.contactEmail,
       contactPhone: dto.contactPhone,
-      brandPrimaryColor: dto.brandPrimaryColor,
-      brandLogoUrl: dto.brandLogoUrl,
-      customDomain: dto.customDomain,
+      website: dto.website,
     });
+    const address = this.buildAddressData(dto, addressSource);
     return {
       ...data,
-      ...branding,
+      ...contact,
+      ...address,
     } as Prisma.OrganizationUncheckedUpdateManyInput;
+  }
+
+  /**
+   * Endereço editável somente quando foi informado manualmente. Dados vindos da consulta
+   * oficial de CNPJ são somente leitura (a tentativa de alterar é recusada).
+   */
+  private buildAddressData(
+    dto: UpdateOrganizationDto,
+    addressSource: string,
+  ): Record<string, string | null> {
+    const fields = [
+      'zipCode',
+      'street',
+      'streetNumber',
+      'complement',
+      'district',
+      'city',
+      'state',
+    ] as const;
+    const data: Record<string, string | null> = {};
+    for (const field of fields) {
+      const value = dto[field];
+      if (value === undefined) {
+        continue;
+      }
+      if (addressSource === 'CNPJ_LOOKUP') {
+        throw new ConflictError(
+          'O endereço veio da consulta oficial de CNPJ e não pode ser editado.',
+        );
+      }
+      data[field] = value.trim() || null;
+    }
+    if (data.state) {
+      data.state = UnitRules.normalizeUf(data.state);
+    }
+    return data;
   }
 
   /** Confere se a configuração regional existe e está ativa. */

@@ -17,6 +17,7 @@ import {
   AddMembershipDto,
   InviteUserDto,
   ListUsersQueryDto,
+  PromoteAdminDto,
   UpdateMembershipDto,
 } from '../dto/user.dto';
 
@@ -87,6 +88,18 @@ export class UserController {
     @Body() dto: AddMembershipDto,
   ) {
     return this.users.addMembership(id, dto);
+  }
+
+  /** Promove um usuário a administrador da organização (ação crítica, exige motivo). */
+  @Post('users/:id/promote-admin')
+  @HttpCode(200)
+  @RequirePermission('membership:manage')
+  @ApiOperation({ summary: 'Promover usuário a administrador' })
+  promoteToAdmin(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: PromoteAdminDto,
+  ) {
+    return this.users.promoteToAdmin(id, dto.reason);
   }
 
   /** Altera/encerra vínculo de acesso (ação crítica). */

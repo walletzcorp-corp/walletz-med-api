@@ -51,6 +51,48 @@ export class CreateTenantDto {
   @IsEmail()
   @MaxLength(254)
   adminEmail!: string;
+
+  /** Telefone do administrador inicial (opcional; salvo só com dígitos). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  adminPhone?: string;
+
+  /** Endereço informado manualmente: só vale quando a consulta oficial de CNPJ não retornar dados. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  zipCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  street?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  streetNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  complement?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  district?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  city?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  state?: string;
 }
 
 export class UpdateTenantStatusDto {
@@ -106,18 +148,43 @@ export class UpdateOrganizationDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(7)
-  brandPrimaryColor?: string;
+  @MaxLength(300)
+  website?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(500)
-  brandLogoUrl?: string;
+  @MaxLength(10)
+  zipCode?: string;
 
   @IsOptional()
   @IsString()
-  @MaxLength(253)
-  customDomain?: string;
+  @MaxLength(200)
+  street?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  streetNumber?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  complement?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  district?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  city?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  state?: string;
 }
 
 export class ChangeStatusDto {

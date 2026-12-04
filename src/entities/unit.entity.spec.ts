@@ -1,12 +1,6 @@
-import { UnitRules } from './unit.entity';
+import { BRAZILIAN_TIMEZONES, UnitRules } from './unit.entity';
 
 describe('UnitRules', () => {
-  it('normaliza e valida o código', () => {
-    expect(UnitRules.normalizeCode(' mat-01 ')).toBe('MAT-01');
-    expect(() => UnitRules.normalizeCode('a')).toThrow();
-    expect(() => UnitRules.normalizeCode('com espaço')).toThrow();
-  });
-
   it('valida UF e fuso horário', () => {
     expect(UnitRules.normalizeUf('sp')).toBe('SP');
     expect(() => UnitRules.normalizeUf('XX')).toThrow('UF inválida.');
@@ -18,26 +12,21 @@ describe('UnitRules', () => {
     );
   });
 
-  it('lista as pendências de ativação sem ativar parcialmente', () => {
-    const pending = UnitRules.activationPending({
-      unitCode: 'MAT',
-      name: 'Matriz',
-    });
-    expect(pending).toEqual(['endereço', 'município', 'UF', 'responsável']);
-    const complete = UnitRules.activationPending({
-      unitCode: 'MAT',
-      name: 'Matriz',
-      address: 'Rua A, 1',
-      municipality: 'São Paulo',
-      uf: 'SP',
-      responsibleName: 'Dra. Teste',
-    });
-    expect(complete).toEqual([]);
+  it('ativação exige apenas nome e código; demais campos são opcionais', () => {
+    expect(
+      UnitRules.activationPending({ unitCode: 'UN-0001', name: 'Matriz' }),
+    ).toEqual([]);
+    expect(
+      UnitRules.activationPending({ unitCode: '', name: '' }).length,
+    ).toBeGreaterThan(0);
   });
 
-  it('código é imutável após sair de rascunho', () => {
-    expect(() => UnitRules.assertCodeChangeAllowed('RASCUNHO')).not.toThrow();
-    expect(() => UnitRules.assertCodeChangeAllowed('ATIVA')).toThrow();
+  it('aceita exatamente 12 fusos brasileiros', () => {
+    expect(BRAZILIAN_TIMEZONES).toHaveLength(12);
+  });
+
+  it('código é imutável', () => {
+    expect(() => UnitRules.assertCodeImmutable()).toThrow();
   });
 
   it('unidade bloqueada ou inativa não recebe operações', () => {

@@ -71,7 +71,7 @@ describe('Auditoria administrativa (API + PostgreSQL)', () => {
       .post('/units')
       .set(bearer(t.adminToken))
       .set('x-correlation-id', 'corr-teste-123')
-      .send({ code: 'AUD-2', name: 'Auditada' });
+      .send({ name: 'Auditada' });
     expect(res.headers['x-correlation-id']).toBe('corr-teste-123');
     const created = (await events('&action=UNIT_CREATED')).find(
       (e) => e.correlationId === 'corr-teste-123',
@@ -85,7 +85,7 @@ describe('Auditoria administrativa (API + PostgreSQL)', () => {
       .http()
       .post('/units')
       .set(bearer(rec.token))
-      .send({ code: 'NEG-1', name: 'Negada' });
+      .send({ name: 'Negada' });
     const denied = (await events('&action=ACCESS_DENIED')).filter(
       (e) => e.actor === rec.userId,
     );

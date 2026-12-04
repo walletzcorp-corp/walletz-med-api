@@ -74,7 +74,21 @@ model Organization {
   cnpjDigits        String     @unique @map("cnpj_digits") // 14 caracteres (numérico ou alfanumérico), texto, sem máscara
   contactEmail      String?    @map("contact_email")
   contactPhone      String?    @map("contact_phone")
-  brandPrimaryColor String?    @map("brand_primary_color")
+  code              String     @unique @map("code") // gerado pelo sistema, imutável
+  website           String?    @map("website")
+  zipCode           String?    @map("zip_code")
+  street            String?    @map("street")
+  streetNumber      String?    @map("street_number")
+  complement        String?    @map("complement")
+  district          String?    @map("district")
+  city              String?    @map("city")
+  state             String?    @map("state")
+  addressSource     String     @default("MANUAL") @map("address_source") // CNPJ_LOOKUP (somente leitura) | MANUAL
+  unitSequence      Int        @default(0) @map("unit_sequence")
+  resourceSequence  Int        @default(0) @map("resource_sequence")
+  catalogSequence   Int        @default(0) @map("catalog_sequence")
+  specialtySequence Int        @default(0) @map("specialty_sequence")
+  brandPrimaryColor String?    @map("brand_primary_color") // legado: não usado pela interface
   brandLogoUrl      String?    @map("brand_logo_url")
   customDomain      String?    @unique @map("custom_domain")
   taxProfile        TaxProfile @map("tax_profile")
@@ -134,10 +148,12 @@ model Unit {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @default(now()) @map("updated_at")
 
-  organization Organization       @relation(fields: [organizationId, tenantId], references: [id, tenantId])
-  memberships  Membership[]
-  links        ProfessionalLink[]
-  resources    Resource[]
+  organization    Organization        @relation(fields: [organizationId, tenantId], references: [id, tenantId])
+  memberships     Membership[]
+  links           ProfessionalLink[]
+  resources       Resource[]
+  catalogItems    UnitCatalogItem[]
+  sharedResources ResourceUnitShare[]
 
   @@unique([id, tenantId])
   @@unique([organizationId, unitCode])
@@ -249,23 +265,26 @@ enum SupportAccessStatus {
 }
 
 model User {
-  id           String     @id @default(uuid()) @map("user_id")
-  tenantId     String     @map("tenant_id")
-  email        String     @unique
-  name         String
-  passwordHash String?    @map("password_hash")
-  status       UserStatus @default(INVITED)
-  mfaSecret    String?    @map("mfa_secret")
-  mfaEnabled   Boolean    @default(false) @map("mfa_enabled")
-  failedLogins Int        @default(0) @map("failed_logins")
-  lockedUntil  DateTime?  @map("locked_until")
-  rowVersion   Int        @default(1) @map("row_version")
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @updatedAt @map("updated_at")
+  id               String     @id @default(uuid()) @map("user_id")
+  tenantId         String     @map("tenant_id")
+  email            String     @unique
+  phone            String?
+  name             String
+  passwordHash     String?    @map("password_hash")
+  status           UserStatus @default(INVITED)
+  mfaSecret        String?    @map("mfa_secret")
+  mfaEnabled       Boolean    @default(false) @map("mfa_enabled")
+  failedLogins     Int        @default(0) @map("failed_logins")
+  lockedUntil      DateTime?  @map("locked_until")
+  tokensValidAfter DateTime?  @map("tokens_valid_after") // sessões emitidas antes disto deixam de valer
+  rowVersion       Int        @default(1) @map("row_version")
+  createdAt        DateTime   @default(now()) @map("created_at")
+  updatedAt        DateTime   @updatedAt @map("updated_at")
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id])
+  tenant      Tenant               @relation(fields: [tenantId], references: [id])
   memberships Membership[]
   invites     Invite[]
+  resetTokens PasswordResetToken[]
 
   @@unique([id, tenantId])
   @@map("app_user")
@@ -389,8 +408,10 @@ model Resource {
   createdAt   DateTime       @default(now()) @map("created_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
 
-  unit Unit @relation(fields: [unitId, tenantId], references: [id, tenantId])
+  unit       Unit                @relation(fields: [unitId, tenantId], references: [id, tenantId])
+  sharedWith ResourceUnitShare[]
 
+  @@unique([id, tenantId])
   @@unique([unitId, code])
   @@map("resource")
 }
@@ -494,4 +515,51 @@ model IdempotencyKey {
 
   @@unique([tenantId, key, route])
   @@map("idempotency_key")
+}
+
+// Recuperação de senha: só o hash do token é guardado; uso único e expiração curta.
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @map("reset_id")
+  tenantId  String    @map("tenant_id")
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId, tenantId], references: [id, tenantId])
+
+  @@index([tenantId, userId])
+  @@map("password_reset_token")
+}
+
+// Catálogo da organização habilitado por unidade (disponibilidade e preço próprios da unidade).
+// service_code liga ao código do item de catálogo (estável entre versões).
+model UnitCatalogItem {
+  tenantId    String   @map("tenant_id")
+  unitId      String   @map("unit_id")
+  serviceCode String   @map("service_code")
+  available   Boolean  @default(true)
+  priceCents  Int?     @map("price_cents")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  unit Unit @relation(fields: [unitId, tenantId], references: [id, tenantId])
+
+  @@id([unitId, serviceCode])
+  @@map("unit_catalog_item")
+}
+
+// Recurso compartilhado: além da unidade principal (resource.unit_id), pode servir outras unidades.
+model ResourceUnitShare {
+  tenantId   String   @map("tenant_id")
+  resourceId String   @map("resource_id")
+  unitId     String   @map("unit_id")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  resource Resource @relation(fields: [resourceId, tenantId], references: [id, tenantId])
+  unit     Unit     @relation(fields: [unitId, tenantId], references: [id, tenantId])
+
+  @@id([resourceId, unitId])
+  @@map("resource_unit_share")
 }

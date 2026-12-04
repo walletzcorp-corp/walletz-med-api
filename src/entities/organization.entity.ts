@@ -1,18 +1,14 @@
 import { Cnpj } from './cnpj';
+import { Phone } from './phone';
 import { ConflictError, ValidationError } from '../common/errors/common.errors';
 
-export interface BrandingInput {
+export interface ContactInput {
   contactEmail?: string | null;
   contactPhone?: string | null;
-  brandPrimaryColor?: string | null;
-  brandLogoUrl?: string | null;
-  customDomain?: string | null;
+  website?: string | null;
 }
 
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
-const HOSTNAME =
-  /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const EMAIL = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,}$/;
 
 /** Regras de negócio da organização, sem dependência de banco ou HTTP. */
 export class OrganizationRules {
@@ -33,32 +29,17 @@ export class OrganizationRules {
     return Cnpj.normalize(input);
   }
 
-  /** Valida os campos de marca/contato e devolve apenas os informados, normalizados. */
-  static validateBranding(input: BrandingInput): BrandingInput {
-    const result: BrandingInput = {};
+  /** Valida contato e site e devolve apenas os campos informados, normalizados. */
+  static validateContact(input: ContactInput): ContactInput {
+    const result: ContactInput = {};
     if (input.contactEmail !== undefined && input.contactEmail !== null) {
       result.contactEmail = OrganizationRules.validateEmail(input.contactEmail);
     }
     if (input.contactPhone !== undefined) {
-      result.contactPhone = input.contactPhone;
+      result.contactPhone = Phone.normalizeOptional(input.contactPhone);
     }
-    if (
-      input.brandPrimaryColor !== undefined &&
-      input.brandPrimaryColor !== null
-    ) {
-      result.brandPrimaryColor = OrganizationRules.validateColor(
-        input.brandPrimaryColor,
-      );
-    }
-    if (input.brandLogoUrl !== undefined && input.brandLogoUrl !== null) {
-      result.brandLogoUrl = OrganizationRules.validateHttpsUrl(
-        input.brandLogoUrl,
-      );
-    }
-    if (input.customDomain !== undefined && input.customDomain !== null) {
-      result.customDomain = OrganizationRules.validateDomain(
-        input.customDomain,
-      );
+    if (input.website !== undefined) {
+      result.website = OrganizationRules.validateWebsite(input.website);
     }
     return result;
   }
@@ -72,37 +53,27 @@ export class OrganizationRules {
     return value;
   }
 
-  /** Valida uma cor hexadecimal #RRGGBB. */
-  static validateColor(color: string): string {
-    if (!HEX_COLOR.test(color)) {
-      throw new ValidationError('Cor da marca deve estar no formato #RRGGBB.');
+  /** Site institucional: URL http(s) válida; vazio vira nulo. */
+  static validateWebsite(url: string | null): string | null {
+    const text = String(url ?? '').trim();
+    if (text.length === 0) {
+      return null;
     }
-    return color.toUpperCase();
-  }
-
-  /** Aceita somente URLs https para o logotipo (evita conteúdo misto e esquemas perigosos). */
-  static validateHttpsUrl(url: string): string {
     let parsed: URL;
     try {
-      parsed = new URL(url);
+      parsed = new URL(text);
     } catch {
-      throw new ValidationError('URL do logotipo inválida.');
-    }
-    if (parsed.protocol !== 'https:') {
-      throw new ValidationError('URL do logotipo deve usar https.');
-    }
-    return parsed.toString();
-  }
-
-  /** Valida um nome de domínio (sem protocolo, porta ou caminho). */
-  static validateDomain(domain: string): string {
-    const value = domain.trim().toLowerCase();
-    if (!HOSTNAME.test(value)) {
       throw new ValidationError(
-        'Domínio inválido. Use o formato app.suaclinica.com.br.',
+        'Site inválido. Use o formato https://www.suaclinica.com.br.',
       );
     }
-    return value;
+    const allowed = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (!allowed || !parsed.hostname.includes('.')) {
+      throw new ValidationError(
+        'Site inválido. Use o formato https://www.suaclinica.com.br.',
+      );
+    }
+    return parsed.toString();
   }
 
   /** Organização encerrada não aceita nenhuma alteração (histórico permanece). */

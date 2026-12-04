@@ -13,6 +13,18 @@ import {
 } from '../../common/errors/common.errors';
 import { sha256 } from '../../common/security/crypto';
 import { OrganizationRules } from '../../entities/organization.entity';
+import { UnitRules } from '../../entities/unit.entity';
+import { PersonName } from '../../entities/person-name';
+import { Phone } from '../../entities/phone';
+import { CodeGenerator } from '../../entities/codes';
+import {
+  CnpjLookupService,
+  CnpjRegistration,
+} from '../organization/cnpj-lookup';
+import {
+  buildMeta,
+  PaginationQueryDto,
+} from '../../apresentation/dto/pagination.dto';
 import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
 import { IdempotencyService } from '../shared/idempotency.service';
@@ -33,6 +45,7 @@ export class TenantsService {
     private readonly events: DomainEventsService,
     private readonly history: StatusHistoryService,
     private readonly idempotency: IdempotencyService,
+    private readonly cnpjLookup: CnpjLookupService,
   ) {}
 
   /**
@@ -49,12 +62,19 @@ export class TenantsService {
     );
   }
 
-  /** Lista tenants com dados mínimos de provisionamento (sem dados de negócio). */
+  /**
+   * Visão do painel ADM: organizações com código, situação e suas unidades (código, nome,
+   * estado e localidade). Não traz usuários, profissionais, recursos nem catálogo.
+   */
   async list() {
     const rows = await this.prisma.tenant.findMany({
       where: { organization: { isNot: null } },
       orderBy: { createdAt: 'desc' },
-      include: { organization: true },
+      include: {
+        organization: {
+          include: { units: { orderBy: { unitCode: 'asc' } } },
+        },
+      },
     });
     return rows.map((row) => ({
       tenantId: row.id,
@@ -62,11 +82,92 @@ export class TenantsService {
       createdAt: row.createdAt,
       organization: {
         id: row.organization!.id,
+        code: row.organization!.code,
         legalName: row.organization!.legalName,
         tradeName: row.organization!.tradeName,
+        cnpjDigits: row.organization!.cnpjDigits,
         status: row.organization!.status,
+        city: row.organization!.city,
+        state: row.organization!.state,
       },
+      units: row.organization!.units.map((unit) => ({
+        id: unit.id,
+        code: unit.unitCode,
+        name: unit.name,
+        status: unit.status,
+        municipality: unit.municipality,
+        uf: unit.uf,
+      })),
     }));
+  }
+
+  /** Consulta cadastral de CNPJ para o formulário de criação de organização (painel ADM). */
+  lookupCnpj(cnpj: string) {
+    return this.cnpjLookup.lookup(cnpj);
+  }
+
+  /**
+   * Histórico de estados da organização, do tenant e de suas unidades, do mais recente ao
+   * mais antigo. Exibido somente no painel ADM.
+   */
+  async stateHistory(tenantId: string) {
+    const organization = await this.prisma.organization.findUnique({
+      where: { tenantId },
+      include: { units: true },
+    });
+    if (!organization) {
+      throw new NotFoundError('Tenant');
+    }
+    const unitById = new Map(organization.units.map((unit) => [unit.id, unit]));
+    const objectIds = [
+      organization.id,
+      tenantId,
+      ...organization.units.map((unit) => unit.id),
+    ];
+    const rows = await this.prisma.statusHistory.findMany({
+      where: { tenantId, objectId: { in: objectIds } },
+      orderBy: { occurredAt: 'desc' },
+    });
+    return rows.map((row) => {
+      const unit = unitById.get(row.objectId);
+      return {
+        id: row.id,
+        objectType: row.objectType,
+        objectId: row.objectId,
+        objectLabel: unit?.unitCode ?? organization.code,
+        fromStatus: row.fromStatus,
+        toStatus: row.toStatus,
+        reason: row.reason,
+        occurredAt: row.occurredAt,
+      };
+    });
+  }
+
+  /** Logs administrativos de todas as organizações (painel ADM), com filtros e paginação. */
+  async auditLogs(query: PlatformAuditQuery) {
+    const where: Record<string, unknown> = {};
+    if (query.tenantId) {
+      where.tenantId = query.tenantId;
+    }
+    if (query.action) {
+      where.action = { contains: query.action, mode: 'insensitive' };
+    }
+    const range: Record<string, Date> = {};
+    if (query.from) range.gte = new Date(query.from);
+    if (query.to) range.lte = new Date(query.to);
+    if (query.from || query.to) {
+      where.occurredAt = range;
+    }
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.audit.findMany({
+        where,
+        orderBy: [{ occurredAt: 'desc' }, { eventId: 'asc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.audit.count({ where }),
+    ]);
+    return { data: items, meta: buildMeta(query.page, query.limit, total) };
   }
 
   /** Suspende ou reativa um tenant (bloqueia o acesso de todos os seus usuários). */
@@ -109,19 +210,66 @@ export class TenantsService {
     return { tenantId, status: dto.status };
   }
 
+  /**
+   * Define razão social, nome fantasia e endereço da organização. Quando a consulta oficial
+   * de CNPJ encontra o cadastro, os dados oficiais prevalecem e o endereço fica somente
+   * leitura (CNPJ_LOOKUP). Sem retorno oficial, vale o preenchimento manual informado.
+   */
+  private async resolveCompanyData(dto: CreateTenantDto, cnpjDigits: string) {
+    const lookup = await this.cnpjLookup.lookup(cnpjDigits);
+    const registration = (lookup as { registration?: CnpjRegistration })
+      .registration;
+    if (lookup.status === 'FOUND' && registration) {
+      return {
+        legalName: OrganizationRules.requireText(
+          registration.legalName ?? dto.legalName,
+          'Razão social',
+        ),
+        tradeName: OrganizationRules.requireText(
+          registration.tradeName || dto.tradeName || registration.legalName,
+          'Nome fantasia',
+        ),
+        addressSource: 'CNPJ_LOOKUP',
+        address: {
+          zipCode: registration.zipCode,
+          street: registration.street,
+          streetNumber: registration.streetNumber,
+          complement: registration.complement,
+          district: registration.district,
+          city: registration.municipality,
+          state: registration.uf,
+        },
+      };
+    }
+    const state = dto.state?.trim();
+    return {
+      legalName: OrganizationRules.requireText(dto.legalName, 'Razão social'),
+      tradeName: OrganizationRules.requireText(dto.tradeName, 'Nome fantasia'),
+      addressSource: 'MANUAL',
+      address: {
+        zipCode: dto.zipCode?.trim() || null,
+        street: dto.street?.trim() || null,
+        streetNumber: dto.streetNumber?.trim() || null,
+        complement: dto.complement?.trim() || null,
+        district: dto.district?.trim() || null,
+        city: dto.city?.trim() || null,
+        state: state ? UnitRules.normalizeUf(state) : null,
+      },
+    };
+  }
+
   /** Executa o provisionamento transacional. */
   private async provision(dto: CreateTenantDto) {
     const cnpjDigits = OrganizationRules.normalizeCnpj(dto.cnpj);
-    const legalName = OrganizationRules.requireText(
-      dto.legalName,
-      'Razão social',
-    );
-    const tradeName = OrganizationRules.requireText(
-      dto.tradeName,
-      'Nome fantasia',
-    );
     const contactEmail = OrganizationRules.validateEmail(dto.contactEmail);
     const adminEmail = OrganizationRules.validateEmail(dto.adminEmail);
+    const adminName = PersonName.validate(
+      dto.adminName,
+      'Nome do administrador',
+    );
+    const adminPhone = Phone.normalizeOptional(dto.adminPhone);
+    const company = await this.resolveCompanyData(dto, cnpjDigits);
+    const { legalName, tradeName } = company;
     const regional = await this.prisma.regionalConfiguration.findUnique({
       where: { id: dto.regionalConfigId },
     });
@@ -149,7 +297,10 @@ export class TenantsService {
             legalName,
             tradeName,
             cnpjDigits,
+            code: CodeGenerator.organizationCode(),
             contactEmail,
+            ...company.address,
+            addressSource: company.addressSource,
             taxProfile: dto.taxProfile as any,
             regionalConfigId: regional.id,
             status: 'DRAFT',
@@ -160,7 +311,8 @@ export class TenantsService {
             id: userId,
             tenantId,
             email: adminEmail,
-            name: dto.adminName.trim(),
+            name: adminName,
+            phone: adminPhone,
             status: 'INVITED',
           },
         });
@@ -226,4 +378,12 @@ export class TenantsService {
       adminInvite: { email: adminEmail, token, expiresAt },
     };
   }
+}
+
+/** Filtros dos logs administrativos do painel ADM. */
+export interface PlatformAuditQuery extends PaginationQueryDto {
+  tenantId?: string;
+  action?: string;
+  from?: string;
+  to?: string;
 }

@@ -28,12 +28,12 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
     let specialtyId: string;
     let professional: any;
 
-    it('cria especialidade (código único) e profissional com credencial e especialidade', async () => {
+    it('cria especialidade (código automático) e profissional com credencial e especialidade', async () => {
       const spec = await ctx
         .http()
         .post('/specialties')
         .set(admin())
-        .send({ code: 'DERMA', name: 'Dermatologia' });
+        .send({ name: 'Dermatologia' });
       expect(spec.status).toBe(201);
       specialtyId = spec.body.id;
       expect(
@@ -44,7 +44,7 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
             .set(admin())
             .send({ code: 'derma', name: 'Outra' })
         ).status,
-      ).toBe(409);
+      ).toBe(400);
       const res = await ctx
         .http()
         .post('/professionals')
@@ -58,7 +58,7 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
         });
       expect(res.status).toBe(201);
       expect(res.body.councilUf).toBe('SP');
-      expect(res.body.specialties[0].code).toBe('DERMA');
+      expect(res.body.specialties[0].code).toMatch(/^ESP-[0-9]{4}$/);
       professional = res.body;
     });
 
@@ -316,7 +316,6 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
     it('cria recurso (código único por unidade), ativa, bloqueia com motivo e indica se é agendável', async () => {
       const res = await ctx.http().post('/resources').set(admin()).send({
         unitId,
-        code: 'sala-01',
         type: 'ROOM',
         name: 'Sala 01',
         capacity: 2,
@@ -324,20 +323,20 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
         constraints: 'Somente adultos',
       });
       expect(res.status).toBe(201);
-      expect(res.body.code).toBe('SALA-01');
+      expect(res.body.code).toMatch(/^REC-[0-9]{4}$/);
       expect(res.body.status).toBe('DRAFT');
       expect(res.body.schedulable).toBe(false);
       expect(
         (
           await ctx.http().post('/resources').set(admin()).send({
             unitId,
-            code: 'SALA-01',
             type: 'CHAIR',
             name: 'Dup',
             capacity: 1,
+            code: 'REC-9999',
           })
         ).status,
-      ).toBe(409);
+      ).toBe(400);
       const active = await ctx
         .http()
         .post(`/resources/${res.body.id}/status`)
@@ -370,7 +369,7 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
         .patch(`/resources/${res.body.id}`)
         .set(admin())
         .send({ rowVersion: released.body.rowVersion, code: 'OUTRO-9' });
-      expect(code.status).toBe(409);
+      expect(code.status).toBe(400);
       const history = await ctx
         .http()
         .get(`/resources/${res.body.id}/history`)
@@ -387,7 +386,6 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
       const u = await createActiveUnit(ctx, t.adminToken, 'CAD-RES');
       const res = await ctx.http().post('/resources').set(admin()).send({
         unitId: u,
-        code: 'POL-1',
         type: 'CHAIR',
         name: 'Poltrona 1',
         capacity: 1,
@@ -408,7 +406,6 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
       ).toBe(false);
       const eq = await ctx.http().post('/resources').set(admin()).send({
         unitId,
-        code: 'EQ-1',
         type: 'EQUIPMENT',
         name: 'Equip',
         capacity: 1,
@@ -428,7 +425,6 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
         (
           await ctx.http().post('/resources').set(admin()).send({
             unitId: u,
-            code: 'X-1',
             type: 'ROOM',
             name: 'Nova',
             capacity: 1,
@@ -445,7 +441,6 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
           .set(admin())
           .send({
             unitId,
-            code: 'V-1',
             type: 'ROOM',
             name: 'Val',
             capacity: 1,
@@ -486,13 +481,12 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
         .post('/catalog/services')
         .set(admin())
         .send({
-          code: 'cons-01',
           kind: 'SERVICE',
           name: 'Consulta',
           durationMinutes: 30,
         });
       expect(created.status).toBe(201);
-      expect(created.body.code).toBe('CONS-01');
+      expect(created.body.code).toMatch(/^CAT-[0-9]{4}$/);
       expect(created.body.version).toBe(1);
       v1 = created.body;
       expect(
@@ -544,17 +538,16 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
       expect(
         (
           await ctx.http().post('/catalog/services').set(admin()).send({
-            code: 'CONS-01',
             kind: 'SERVICE',
             name: 'Dup',
             durationMinutes: 30,
+            code: 'CAT-9999',
           })
         ).status,
-      ).toBe(409);
+      ).toBe(400);
       expect(
         (
           await ctx.http().post('/catalog/services').set(admin()).send({
-            code: 'BAD',
             kind: 'SERVICE',
             name: 'Curta',
             durationMinutes: 1,
@@ -677,7 +670,6 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
         .post('/catalog/services')
         .set(admin())
         .send({
-          code: 'PROC-01',
           kind: 'PROCEDURE',
           name: 'Procedimento',
           durationMinutes: 60,
@@ -711,7 +703,6 @@ describe('Profissionais, recursos e catálogo (API + PostgreSQL)', () => {
             .post('/catalog/services')
             .set(bearer(tech.token))
             .send({
-              code: 'X-9',
               kind: 'SERVICE',
               name: 'Xx',
               durationMinutes: 10,

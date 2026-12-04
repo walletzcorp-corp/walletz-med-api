@@ -233,6 +233,7 @@ export class AuthService {
   private toOrganizationSummary(
     organization: {
       id: string;
+      code: string;
       legalName: string;
       tradeName: string;
       status: string;
@@ -246,6 +247,7 @@ export class AuthService {
     }
     return {
       id: organization.id,
+      code: organization.code,
       legalName: organization.legalName,
       tradeName: organization.tradeName,
       status: organization.status,

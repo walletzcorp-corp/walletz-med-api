@@ -2,9 +2,16 @@ import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from '../../application/auth/auth.service';
 import { MfaService } from '../../application/auth/mfa.service';
+import { PasswordResetService } from '../../application/auth/password-reset.service';
 import { Public } from '../../common/security/decorators';
 import { currentIdentity } from '../../common/context/request-context';
-import { AcceptInviteDto, LoginDto, MfaCodeDto } from '../dto/auth.dto';
+import {
+  AcceptInviteDto,
+  ForgotPasswordDto,
+  LoginDto,
+  MfaCodeDto,
+  ResetPasswordDto,
+} from '../dto/auth.dto';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -12,6 +19,7 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly mfa: MfaService,
+    private readonly passwordReset: PasswordResetService,
   ) {}
 
   /** Login por e-mail/senha (+ código MFA se habilitado). */
@@ -21,6 +29,24 @@ export class AuthController {
   @ApiOperation({ summary: 'Entrar' })
   login(@Body() dto: LoginDto) {
     return this.auth.login(dto.email, dto.password, dto.mfaCode);
+  }
+
+  /** Pede o link de redefinição de senha (resposta igual exista ou não o e-mail). */
+  @Public()
+  @Post('password/forgot')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Esqueci minha senha' })
+  forgotPassword(@Body() dto: ForgotPasswordDto) {
+    return this.passwordReset.request(dto.email);
+  }
+
+  /** Define a nova senha com o token recebido por e-mail. */
+  @Public()
+  @Post('password/reset')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Redefinir senha' })
+  resetPassword(@Body() dto: ResetPasswordDto) {
+    return this.passwordReset.reset(dto.token, dto.password);
   }
 
   /** Aceita um convite e define a senha. */

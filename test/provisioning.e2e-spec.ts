@@ -208,7 +208,7 @@ describe('Provisionamento, organização e CNPJ (API + PostgreSQL)', () => {
         .http()
         .post('/units')
         .set(bearer(t.adminToken))
-        .send({ code: 'X1', name: 'Xx' });
+        .send({ name: 'Xx' });
       expect(blocked.status).toBe(409);
       const read = await ctx
         .http()
@@ -235,8 +235,8 @@ describe('Provisionamento, organização e CNPJ (API + PostgreSQL)', () => {
       expect(closed.status).toBe(422);
     });
 
-    it('edita dados e marca com validação; versão antiga devolve 409', async () => {
-      const t = await onboard(ctx, 'marca');
+    it('edita dados e site com validação; versão antiga devolve 409', async () => {
+      const t = await onboard(ctx, 'site');
       const org = (
         await ctx.http().get('/organization').set(bearer(t.adminToken))
       ).body;
@@ -247,11 +247,10 @@ describe('Provisionamento, organização e CNPJ (API + PostgreSQL)', () => {
         .send({
           rowVersion: org.rowVersion,
           tradeName: 'Novo Nome',
-          brandPrimaryColor: '#152dff',
-          customDomain: 'app.clinica-teste.com.br',
+          website: 'https://www.clinica-teste.com.br',
         });
       expect(ok.status).toBe(200);
-      expect(ok.body.brandPrimaryColor).toBe('#152DFF');
+      expect(ok.body.website).toContain('www.clinica-teste.com.br');
       expect(ok.body.rowVersion).toBe(org.rowVersion + 1);
       const stale = await ctx
         .http()
@@ -259,45 +258,21 @@ describe('Provisionamento, organização e CNPJ (API + PostgreSQL)', () => {
         .set(bearer(t.adminToken))
         .send({ rowVersion: org.rowVersion, tradeName: 'Velho' });
       expect(stale.status).toBe(409);
-      const badColor = await ctx
-        .http()
-        .patch('/organization')
-        .set(bearer(t.adminToken))
-        .send({ rowVersion: ok.body.rowVersion, brandPrimaryColor: 'azul' });
-      expect(badColor.status).toBe(422);
-      const badLogo = await ctx
+      const badSite = await ctx
         .http()
         .patch('/organization')
         .set(bearer(t.adminToken))
         .send({
           rowVersion: ok.body.rowVersion,
-          brandLogoUrl: 'javascript:alert(1)',
+          website: 'javascript:alert(1)',
         });
-      expect(badLogo.status).toBe(422);
-    });
-
-    it('domínio já usado por outra organização devolve 409 genérico', async () => {
-      const a = await onboard(ctx, 'dom-a');
-      const b = await onboard(ctx, 'dom-b');
-      const domain = `app-${Date.now()}.clinica.com.br`;
-      const orgA = (
-        await ctx.http().get('/organization').set(bearer(a.adminToken))
-      ).body;
-      await ctx
+      expect(badSite.status).toBe(422);
+      const legacy = await ctx
         .http()
         .patch('/organization')
-        .set(bearer(a.adminToken))
-        .send({ rowVersion: orgA.rowVersion, customDomain: domain });
-      const orgB = (
-        await ctx.http().get('/organization').set(bearer(b.adminToken))
-      ).body;
-      const res = await ctx
-        .http()
-        .patch('/organization')
-        .set(bearer(b.adminToken))
-        .send({ rowVersion: orgB.rowVersion, customDomain: domain });
-      expect(res.status).toBe(409);
-      expect(JSON.stringify(res.body)).not.toContain(a.orgId);
+        .set(bearer(t.adminToken))
+        .send({ rowVersion: ok.body.rowVersion, brandPrimaryColor: '#152DFF' });
+      expect(legacy.status).toBe(400);
     });
 
     it('altera idioma/fuso/moeda trocando a configuração regional', async () => {

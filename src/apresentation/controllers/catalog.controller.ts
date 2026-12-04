@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -17,6 +18,7 @@ import {
   CreateServiceDto,
   ListServicesQueryDto,
   PublishServiceDto,
+  UnitCatalogItemDto,
   UpdateServiceDto,
 } from '../dto/catalog.dto';
 
@@ -106,5 +108,37 @@ export class CatalogController {
   @ApiOperation({ summary: 'Histórico da versão' })
   history(@Param('id', ParseUUIDPipe) id: string) {
     return this.catalog.getHistory(id);
+  }
+}
+
+/** Catálogo habilitado e configurado por unidade (disponibilidade e preço). */
+@ApiTags('Catalog')
+@Controller('units/:unitId/catalog')
+export class UnitCatalogController {
+  constructor(private readonly catalog: CatalogService) {}
+
+  /** Itens do catálogo da organização com a configuração desta unidade. */
+  @Get()
+  @RequirePermission('catalog:read')
+  @ApiOperation({ summary: 'Catálogo da unidade' })
+  list(@Param('unitId', ParseUUIDPipe) unitId: string) {
+    return this.catalog.listForUnit(unitId);
+  }
+
+  /** Habilita ou desabilita um item na unidade e define o preço próprio. */
+  @Put(':serviceCode')
+  @RequirePermission('catalog:write')
+  @ApiOperation({ summary: 'Configurar item do catálogo na unidade' })
+  setItem(
+    @Param('unitId', ParseUUIDPipe) unitId: string,
+    @Param('serviceCode') serviceCode: string,
+    @Body() dto: UnitCatalogItemDto,
+  ) {
+    return this.catalog.setUnitItem(
+      unitId,
+      serviceCode,
+      dto.available,
+      dto.priceCents,
+    );
   }
 }

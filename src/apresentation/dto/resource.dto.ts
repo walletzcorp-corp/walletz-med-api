@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
@@ -18,11 +20,6 @@ const TYPES = ['ROOM', 'CHAIR', 'EQUIPMENT'];
 export class CreateResourceDto {
   @IsUUID()
   unitId!: string;
-
-  @IsString()
-  @MinLength(2)
-  @MaxLength(20)
-  code!: string;
 
   @IsIn(TYPES)
   type!: string;
@@ -62,12 +59,6 @@ export class UpdateResourceDto {
   @IsInt()
   @Min(1)
   rowVersion!: number;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(2)
-  @MaxLength(20)
-  code?: string;
 
   @IsOptional()
   @IsString()
@@ -118,4 +109,12 @@ export class ListResourcesQueryDto extends PaginationQueryDto {
   @IsString()
   @MaxLength(100)
   q?: string;
+}
+
+/** Unidades adicionais que compartilham o recurso (a unidade principal não entra na lista). */
+export class SetSharedUnitsDto {
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsUUID('4', { each: true })
+  unitIds!: string[];
 }

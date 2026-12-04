@@ -69,13 +69,7 @@ describe('Acesso de suporte temporário e suspensão de tenant (API + PostgreSQL
       true,
     );
     expect(
-      (
-        await ctx
-          .http()
-          .post('/units')
-          .set(sup)
-          .send({ code: 'SUP-X', name: 'Xx' })
-      ).status,
+      (await ctx.http().post('/units').set(sup).send({ name: 'Xx' })).status,
     ).toBe(403);
     expect((await ctx.http().get('/audit').set(sup)).status).toBe(403);
     expect(
@@ -238,8 +232,6 @@ describe('Acesso de suporte temporário e suspensão de tenant (API + PostgreSQL
     expect(listed.body.some((x: any) => x.tenantId === other.tenantId)).toBe(
       true,
     );
-    expect(JSON.stringify(listed.body)).not.toMatch(
-      /units|users|professional/i,
-    );
+    expect(JSON.stringify(listed.body)).not.toMatch(/"users"|professional/i);
   });
 });

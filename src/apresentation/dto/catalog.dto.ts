@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
@@ -13,12 +14,8 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from './pagination.dto';
 
+/** Criação de item do catálogo: o código é gerado pelo servidor. */
 export class CreateServiceDto {
-  @IsString()
-  @MinLength(2)
-  @MaxLength(30)
-  code!: string;
-
   @IsIn(['SERVICE', 'PROCEDURE'])
   kind!: string;
 
@@ -106,4 +103,17 @@ export class ListServicesQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(['DRAFT', 'APPROVED', 'PUBLISHED', 'SUPERSEDED'])
   status?: string;
+}
+
+/** Configuração do item na unidade: disponibilidade e preço próprio (em centavos). */
+export class UnitCatalogItemDto {
+  @IsBoolean()
+  available!: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100000000)
+  priceCents?: number;
 }

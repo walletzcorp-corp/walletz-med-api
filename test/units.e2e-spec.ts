@@ -20,13 +20,12 @@ describe('Unidades (API + PostgreSQL)', () => {
     await ctx.app.close();
   });
 
-  const draft = (code: string, extra: Record<string, unknown> = {}) => ({
-    code,
-    name: `Unidade ${code}`,
+  const draft = (name: string, extra: Record<string, unknown> = {}) => ({
+    name: `Unidade ${name}`,
     ...extra,
   });
 
-  it('cria em Rascunho, herda fuso da organização e normaliza o código', async () => {
+  it('cria em Rascunho com código automático UN-NNNN e herda o fuso da organização', async () => {
     const res = await ctx
       .http()
       .post('/units')
@@ -34,36 +33,67 @@ describe('Unidades (API + PostgreSQL)', () => {
       .send(draft('mat-01'));
     expect(res.status).toBe(201);
     expect(res.body.status).toBe('RASCUNHO');
-    expect(res.body.code).toBe('MAT-01');
+    expect(res.body.code).toMatch(/^UN-[0-9]{4}$/);
     expect(res.body.timezoneSource).toBe('ORGANIZATION_INHERITED');
     expect(res.body.effectiveTimezone).toBe('America/Sao_Paulo');
   });
 
-  it('código duplicado na organização devolve 409', async () => {
-    await ctx
+  it('cada unidade recebe um código sequencial distinto; o cliente não escolhe o código', async () => {
+    const a = await ctx
       .http()
       .post('/units')
       .set(bearer(t.adminToken))
-      .send(draft('DUP-1'));
-    const dup = await ctx
+      .send(draft('SEQ-A'));
+    const b = await ctx
       .http()
       .post('/units')
       .set(bearer(t.adminToken))
-      .send(draft('dup-1'));
-    expect(dup.status).toBe(409);
+      .send(draft('SEQ-B'));
+    expect(a.body.code).not.toBe(b.body.code);
+    const forced = await ctx
+      .http()
+      .post('/units')
+      .set(bearer(t.adminToken))
+      .send({ ...draft('SEQ-C'), code: 'MEU-CODIGO' });
+    expect(forced.status).toBe(400);
   });
 
-  it('valida entradas: UF, fuso, código e campos desconhecidos', async () => {
+  it('valida entradas: UF, fuso (lista de 12), telefone e campos desconhecidos', async () => {
     const send = (body: object) =>
       ctx.http().post('/units').set(bearer(t.adminToken)).send(body);
     expect((await send(draft('UF-1', { uf: 'XX' }))).status).toBe(422);
     expect(
-      (await send(draft('TZ-1', { timezone: 'Marte/Olimpo' }))).status,
+      (await send(draft('TZ-1', { timezone: 'Europe/London' }))).status,
     ).toBe(422);
-    expect((await send(draft('com espaço'))).status).toBe(422);
+    expect((await send(draft('PH-1', { phone: '123' }))).status).toBe(422);
     expect((await send(draft('EXT-1', { tenantId: 'outro' }))).status).toBe(
       400,
     );
+  });
+
+  it('cria unidade sem nenhum campo opcional, normaliza telefone e aceita fuso da lista', async () => {
+    const bare = await ctx
+      .http()
+      .post('/units')
+      .set(bearer(t.adminToken))
+      .send(draft('BARE-1'));
+    expect(bare.status).toBe(201);
+    expect(bare.body.address).toBeNull();
+    expect(bare.body.uf).toBeNull();
+    const full = await ctx
+      .http()
+      .post('/units')
+      .set(bearer(t.adminToken))
+      .send(
+        draft('PH-2', {
+          phone: '(11) 98888-7777',
+          timezone: 'America/Noronha',
+        }),
+      );
+    expect(full.status).toBe(201);
+    expect(full.body.phone).toBe('11988887777');
+    expect(full.body.phoneFormatted).toBe('(11) 98888-7777');
+    expect(full.body.effectiveTimezone).toBe('America/Noronha');
   });
 
   it('override de fuso é indicado como origem própria', async () => {
@@ -76,7 +106,7 @@ describe('Unidades (API + PostgreSQL)', () => {
     expect(res.body.effectiveTimezone).toBe('America/Manaus');
   });
 
-  it('ativação lista TODAS as pendências e não ativa parcialmente', async () => {
+  it('unidade só com nome ativa sem pendências (campos opcionais)', async () => {
     const created = await ctx
       .http()
       .post('/units')
@@ -87,18 +117,8 @@ describe('Unidades (API + PostgreSQL)', () => {
       .post(`/units/${created.body.id}/status`)
       .set(bearer(t.adminToken))
       .send({ to: 'ATIVA' });
-    expect(res.status).toBe(422);
-    expect(res.body.pending).toEqual([
-      'endereço',
-      'município',
-      'UF',
-      'responsável',
-    ]);
-    const after = await ctx
-      .http()
-      .get(`/units/${created.body.id}`)
-      .set(bearer(t.adminToken));
-    expect(after.body.status).toBe('RASCUNHO');
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ATIVA');
   });
 
   it('completa, ativa, bloqueia com motivo, reativa e inativa; transições inválidas são recusadas', async () => {
@@ -148,29 +168,29 @@ describe('Unidades (API + PostgreSQL)', () => {
     );
   });
 
-  it('código é imutável após a ativação, mas pode mudar em rascunho', async () => {
+  it('código é imutável: em rascunho e depois de ativa, enviar code é recusado', async () => {
     const draftUnit = await ctx
       .http()
       .post('/units')
       .set(bearer(t.adminToken))
       .send(draft('CODE-1'));
-    const ok = await ctx
+    const bad = await ctx
       .http()
       .patch(`/units/${draftUnit.body.id}`)
       .set(bearer(t.adminToken))
-      .send({ rowVersion: draftUnit.body.rowVersion, code: 'code-2' });
-    expect(ok.status).toBe(200);
-    expect(ok.body.code).toBe('CODE-2');
+      .send({ rowVersion: draftUnit.body.rowVersion, code: 'OUTRO-1' });
+    expect(bad.status).toBe(400);
     const id = await createActiveUnit(ctx, t.adminToken, 'CODE-3');
     const unit = (
       await ctx.http().get(`/units/${id}`).set(bearer(t.adminToken))
     ).body;
-    const bad = await ctx
+    const renamed = await ctx
       .http()
       .patch(`/units/${id}`)
       .set(bearer(t.adminToken))
-      .send({ rowVersion: unit.rowVersion, code: 'CODE-9' });
-    expect(bad.status).toBe(409);
+      .send({ rowVersion: unit.rowVersion, name: 'Renomeada' });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body.code).toBe(unit.code);
   });
 
   it('atualização concorrente com versão antiga devolve 409 e não sobrescreve', async () => {
@@ -204,7 +224,7 @@ describe('Unidades (API + PostgreSQL)', () => {
       .get('/units?q=FLOW&limit=5')
       .set(bearer(t.adminToken));
     expect(res.status).toBe(200);
-    expect(res.body.data.every((u: any) => u.code.includes('FLOW'))).toBe(true);
+    expect(res.body.data.every((u: any) => u.name.includes('FLOW'))).toBe(true);
     const page = await ctx
       .http()
       .get('/units?page=1&limit=2')
@@ -325,7 +345,7 @@ describe('Unidades (API + PostgreSQL)', () => {
     expect(b.body.id).toBe(a.body.id);
     expect(
       await ctx.prisma.unit.count({
-        where: { tenantId: t.tenantId, unitCode: 'IDEM-1' },
+        where: { tenantId: t.tenantId, name: 'Unidade IDEM-1' },
       }),
     ).toBe(1);
     expect(
@@ -333,7 +353,7 @@ describe('Unidades (API + PostgreSQL)', () => {
         where: {
           tenantId: t.tenantId,
           type: 'unit.created',
-          payload: { path: ['code'], equals: 'IDEM-1' },
+          payload: { path: ['code'], equals: a.body.code },
         },
       }),
     ).toBe(1);

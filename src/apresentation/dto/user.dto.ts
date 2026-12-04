@@ -84,3 +84,11 @@ export class ListUsersQueryDto extends PaginationQueryDto {
   @IsIn(['INVITED', 'ACTIVE', 'BLOCKED', 'CLOSED'])
   status?: string;
 }
+
+/** Confirmação de segurança para promover um usuário a administrador. */
+export class PromoteAdminDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(500)
+  reason!: string;
+}

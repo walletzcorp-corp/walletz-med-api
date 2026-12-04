@@ -38,6 +38,11 @@ export class FakeCnpjProvider implements CnpjLookupProvider {
       situation: 'ATIVA',
       municipality: 'São Paulo',
       uf: 'SP',
+      zipCode: '01310100',
+      street: 'Avenida Paulista',
+      streetNumber: '1000',
+      complement: null,
+      district: 'Bela Vista',
     };
   }
 }
@@ -188,15 +193,14 @@ export async function onboard(
 export async function createActiveUnit(
   ctx: TestContext,
   token: string,
-  code: string,
+  label: string,
 ): Promise<string> {
   const created = await ctx
     .http()
     .post('/units')
     .set(bearer(token))
     .send({
-      code,
-      name: `Unidade ${code}`,
+      name: `Unidade ${label}`,
       address: 'Rua das Flores, 100',
       municipality: 'São Paulo',
       uf: 'SP',

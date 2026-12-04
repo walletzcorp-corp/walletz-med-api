@@ -10,12 +10,8 @@ import {
 } from 'class-validator';
 import { PaginationQueryDto } from './pagination.dto';
 
+/** Criação de unidade: o código é gerado pelo servidor e não é aceito na entrada. */
 export class CreateUnitDto {
-  @IsString()
-  @MinLength(2)
-  @MaxLength(20)
-  code!: string;
-
   @IsString()
   @MinLength(2)
   @MaxLength(150)
@@ -57,12 +53,6 @@ export class UpdateUnitDto {
   @IsInt()
   @Min(1)
   rowVersion!: number;
-
-  @IsOptional()
-  @IsString()
-  @MinLength(2)
-  @MaxLength(20)
-  code?: string;
 
   @IsOptional()
   @IsString()

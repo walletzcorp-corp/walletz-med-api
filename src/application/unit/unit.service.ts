@@ -27,6 +27,8 @@ import { DomainEventsService } from '../shared/domain-events.service';
 import { IdempotencyService } from '../shared/idempotency.service';
 import { OrgContextService } from '../shared/org-context.service';
 import { StatusHistoryService } from '../shared/status-history.service';
+import { CodeSequenceService } from '../shared/code-sequence.service';
+import { Phone } from '../../entities/phone';
 import { ChangeStatusDto } from '../../apresentation/dto/organization.dto';
 import { buildMeta } from '../../apresentation/dto/pagination.dto';
 import {
@@ -45,6 +47,7 @@ export class UnitService {
     private readonly history: StatusHistoryService,
     private readonly events: DomainEventsService,
     private readonly idempotency: IdempotencyService,
+    private readonly codes: CodeSequenceService,
   ) {}
 
   /** Lista unidades visíveis ao ator, com busca por nome/código/município e filtro de status. */
@@ -99,13 +102,13 @@ export class UnitService {
     );
   }
 
-  /** Atualiza dados da unidade com controle de versão; o código só muda enquanto for Rascunho. */
+  /** Atualiza dados da unidade com controle de versão; o código é gerado pelo sistema e não muda. */
   async update(id: string, dto: UpdateUnitDto) {
     const org = await this.orgContext.currentOrganization();
     OrganizationRules.assertEditable(org.status);
     const current = await this.findScoped(id, 'unit:write');
     UnitRules.assertAllowsOperations(current.status);
-    const data = this.buildUpdateData(dto, current);
+    const data = this.buildUpdateData(dto);
     try {
       await this.prisma.$transaction(async (tx) => {
         const result = await tx.unit.updateMany({
@@ -207,22 +210,27 @@ export class UnitService {
       );
     }
     const id = randomUUID();
-    const data = {
-      id,
-      tenantId: org.tenantId,
-      organizationId: org.id,
-      unitCode: UnitRules.normalizeCode(dto.code),
+    const fields = {
       name: OrganizationRules.requireText(dto.name, 'Nome'),
       address: dto.address?.trim() || null,
       municipality: dto.municipality?.trim() || null,
       uf: this.optionalUf(dto.uf),
       timezone: this.optionalTimezone(dto.timezone),
       responsibleName: dto.responsibleName?.trim() || null,
-      phone: dto.phone?.trim() || null,
+      phone: Phone.normalizeOptional(dto.phone),
       status: 'RASCUNHO' as const,
     };
+    let unitCode = '';
     try {
       await this.prisma.$transaction(async (tx) => {
+        unitCode = await this.codes.next(tx, org.id, 'unit');
+        const data = {
+          id,
+          tenantId: org.tenantId,
+          organizationId: org.id,
+          unitCode,
+          ...fields,
+        };
         await tx.unit.create({ data });
         await this.history.record(
           {
@@ -240,13 +248,13 @@ export class UnitService {
             action: 'UNIT_CREATED',
             object: `Unit:${id}`,
             unitId: id,
-            changes: { code: data.unitCode, name: data.name },
+            changes: { code: unitCode, name: fields.name },
           },
           tx,
         );
         await this.events.publish(
           'unit.created',
-          { unitId: id, code: data.unitCode },
+          { unitId: id, code: unitCode },
           { unitId: id },
           tx,
         );
@@ -272,29 +280,20 @@ export class UnitService {
   }
 
   /** Normaliza os campos informados para atualização. */
-  private buildUpdateData(
-    dto: UpdateUnitDto,
-    current: { status: string; unitCode: string },
-  ) {
+  private buildUpdateData(dto: UpdateUnitDto) {
     const data: Record<string, unknown> = {};
-    if (dto.code !== undefined) {
-      const code = UnitRules.normalizeCode(dto.code);
-      if (code !== current.unitCode) {
-        UnitRules.assertCodeChangeAllowed(current.status);
-        data.unitCode = code;
-      }
-    }
     if (dto.name !== undefined)
       data.name = OrganizationRules.requireText(dto.name, 'Nome');
-    if (dto.address !== undefined) data.address = dto.address.trim();
+    if (dto.address !== undefined) data.address = dto.address.trim() || null;
     if (dto.municipality !== undefined)
-      data.municipality = dto.municipality.trim();
-    if (dto.uf !== undefined) data.uf = UnitRules.normalizeUf(dto.uf);
+      data.municipality = dto.municipality.trim() || null;
+    if (dto.uf !== undefined) data.uf = this.optionalUf(dto.uf);
     if (dto.timezone !== undefined)
-      data.timezone = UnitRules.validateTimezone(dto.timezone);
+      data.timezone = this.optionalTimezone(dto.timezone);
     if (dto.responsibleName !== undefined)
-      data.responsibleName = dto.responsibleName.trim();
-    if (dto.phone !== undefined) data.phone = dto.phone.trim();
+      data.responsibleName = dto.responsibleName.trim() || null;
+    if (dto.phone !== undefined)
+      data.phone = Phone.normalizeOptional(dto.phone);
     return data;
   }
 
@@ -330,6 +329,12 @@ export class UnitService {
     return UnitRules.validateTimezone(timezone);
   }
 
+  /** Telefone formatado para exibição (a base guarda só dígitos). */
+  private phoneForDisplay(phone: string | null): string | null {
+    if (!phone) return null;
+    return Phone.format(phone);
+  }
+
   /** Converte para a resposta da API, indicando o fuso efetivo e sua origem (herdado ou próprio). */
   private toResponse(row: any, organizationTimezone: string) {
     const ownTimezone = row.timezone;
@@ -347,6 +352,7 @@ export class UnitService {
       timezoneSource: ownTimezone ? 'UNIT_OVERRIDE' : 'ORGANIZATION_INHERITED',
       responsibleName: row.responsibleName,
       phone: row.phone,
+      phoneFormatted: this.phoneForDisplay(row.phone),
       status: row.status,
       rowVersion: row.row_version,
       createdAt: row.createdAt,

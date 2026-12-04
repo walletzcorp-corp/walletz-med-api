@@ -24,6 +24,7 @@ import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
 import { OrgContextService } from '../shared/org-context.service';
 import { StatusHistoryService } from '../shared/status-history.service';
+import { CodeSequenceService } from '../shared/code-sequence.service';
 import { ChangeStatusDto } from '../../apresentation/dto/organization.dto';
 import { buildMeta } from '../../apresentation/dto/pagination.dto';
 import {
@@ -41,6 +42,7 @@ export class ResourceService {
     private readonly audit: AuditService,
     private readonly history: StatusHistoryService,
     private readonly events: DomainEventsService,
+    private readonly codes: CodeSequenceService,
   ) {}
 
   /** Lista recursos das unidades visíveis ao ator, com filtros e paginação. */
@@ -51,10 +53,18 @@ export class ResourceService {
       where.unitId = { in: scope };
     }
     if (query.unitId) {
-      where.unitId = query.unitId;
-      if (scope !== 'ALL' && !scope.includes(query.unitId)) {
-        where.unitId = { in: [] };
-      }
+      const allowed = scope === 'ALL' || scope.includes(query.unitId);
+      delete where.unitId;
+      // Recursos da unidade: os principais e os compartilhados com ela.
+      where.AND = [
+        {
+          OR: [
+            { unitId: query.unitId },
+            { sharedWith: { some: { unitId: query.unitId } } },
+          ],
+        },
+        { unitId: allowed ? undefined : { in: [] } },
+      ];
     }
     if (query.type) where.type = query.type as any;
     if (query.status) where.status = query.status as any;
@@ -67,7 +77,7 @@ export class ResourceService {
     const [rows, total] = await this.prisma.$transaction([
       this.prisma.resource.findMany({
         where,
-        include: { unit: true },
+        include: { unit: true, sharedWith: true },
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip: (query.page - 1) * query.limit,
         take: query.limit,
@@ -85,7 +95,7 @@ export class ResourceService {
     return this.toResponse(await this.findScoped(id, 'resource:read'));
   }
 
-  /** Cria recurso em Rascunho na unidade (código único por unidade). */
+  /** Cria recurso em Rascunho na unidade; o código (REC-0001...) é gerado pelo sistema. */
   async create(dto: CreateResourceDto) {
     const org = await this.orgContext.currentOrganization();
     OrganizationRules.assertAllowsBusinessOperations(org.status);
@@ -95,9 +105,10 @@ export class ResourceService {
     }
     UnitRules.assertAllowsOperations(unit.status);
     const validity = this.validity(dto.validFrom, dto.validTo);
-    const code = UnitRules.normalizeCode(dto.code);
+    let code = '';
     try {
       const created = await this.prisma.$transaction(async (tx) => {
+        code = await this.codes.next(tx, org.id, 'resource');
         const resource = await tx.resource.create({
           data: {
             tenantId: org.tenantId,
@@ -139,24 +150,13 @@ export class ResourceService {
     }
   }
 
-  /** Atualiza o recurso com controle de versão; o código só muda em Rascunho. */
+  /** Atualiza o recurso com controle de versão; o código gerado pelo sistema não muda. */
   async update(id: string, dto: UpdateResourceDto) {
     const current = await this.findScoped(id, 'resource:write');
     if (current.status === 'INACTIVE') {
       throw new ConflictError('Recurso inativo não pode ser alterado.');
     }
     const data: Record<string, unknown> = {};
-    if (dto.code !== undefined) {
-      const code = UnitRules.normalizeCode(dto.code);
-      if (code !== current.code) {
-        if (current.status !== 'DRAFT') {
-          throw new ConflictError(
-            'O código do recurso não pode ser alterado após a ativação.',
-          );
-        }
-        data.code = code;
-      }
-    }
     if (dto.name !== undefined)
       data.name = OrganizationRules.requireText(dto.name, 'Nome');
     if (dto.location !== undefined) data.location = dto.location.trim();
@@ -234,6 +234,43 @@ export class ResourceService {
     return this.get(id);
   }
 
+  /**
+   * Define as outras unidades da MESMA organização que também usam o recurso (compartilhado).
+   * A unidade principal continua sendo a dona; a lista substitui a anterior.
+   */
+  async setSharedUnits(id: string, unitIds: string[]) {
+    const current = await this.findScoped(id, 'resource:write');
+    const wanted = Array.from(new Set(unitIds)).filter(
+      (unitId) => unitId !== current.unitId,
+    );
+    const found = await this.prisma.unit.findMany({
+      where: { id: { in: wanted }, tenantId: current.tenantId },
+    });
+    if (found.length !== wanted.length) {
+      throw new NotFoundError('Unidade');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.resourceUnitShare.deleteMany({
+        where: { resourceId: id, tenantId: current.tenantId },
+      });
+      for (const unitId of wanted) {
+        await tx.resourceUnitShare.create({
+          data: { tenantId: current.tenantId, resourceId: id, unitId },
+        });
+      }
+      await this.audit.record(
+        {
+          action: 'RESOURCE_SHARING_CHANGED',
+          object: `Resource:${id}`,
+          unitId: current.unitId,
+          changes: { sharedUnitIds: wanted },
+        },
+        tx,
+      );
+    });
+    return this.get(id);
+  }
+
   /** Histórico de estados do recurso. */
   async getHistory(id: string) {
     await this.findScoped(id, 'resource:read');
@@ -247,7 +284,7 @@ export class ResourceService {
   ) {
     const row = await this.prisma.resource.findFirst({
       where: { id, tenantId: currentTenantId() },
-      include: { unit: true },
+      include: { unit: true, sharedWith: true },
     });
     if (!row || !canAccessUnit(currentIdentity(), permission, row.unitId)) {
       throw new NotFoundError('Recurso');
@@ -286,6 +323,7 @@ export class ResourceService {
       validFrom: row.validFrom,
       validTo: row.validTo,
       rowVersion: row.rowVersion,
+      sharedUnitIds: (row.sharedWith ?? []).map((share: any) => share.unitId),
       schedulable:
         row.status === 'ACTIVE' &&
         started &&

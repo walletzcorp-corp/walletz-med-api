@@ -25,33 +25,21 @@ describe('OrganizationRules', () => {
     );
   });
 
-  it('valida marca: cor, https e domínio', () => {
-    const ok = OrganizationRules.validateBranding({
-      brandPrimaryColor: '#152dff',
-      brandLogoUrl: 'https://cdn.exemplo.com.br/logo.png',
-      customDomain: 'App.Clinica.com.br',
+  it('valida contato: e-mail estrito, telefone BR e site http(s)', () => {
+    const ok = OrganizationRules.validateContact({
       contactEmail: 'ADMIN@clinica.test',
+      contactPhone: '(11) 98888-7777',
+      website: 'https://www.clinica.com.br',
     });
-    expect(ok.brandPrimaryColor).toBe('#152DFF');
-    expect(ok.customDomain).toBe('app.clinica.com.br');
     expect(ok.contactEmail).toBe('admin@clinica.test');
     expect(() =>
-      OrganizationRules.validateBranding({ brandPrimaryColor: 'azul' }),
+      OrganizationRules.validateContact({ contactEmail: 'sem-arroba' }),
     ).toThrow();
     expect(() =>
-      OrganizationRules.validateBranding({
-        brandLogoUrl: 'http://x.com/a.png',
-      }),
+      OrganizationRules.validateContact({ website: 'javascript:alert(1)' }),
     ).toThrow();
     expect(() =>
-      OrganizationRules.validateBranding({
-        brandLogoUrl: 'javascript:alert(1)',
-      }),
-    ).toThrow();
-    expect(() =>
-      OrganizationRules.validateBranding({
-        customDomain: 'https://x.com/path',
-      }),
+      OrganizationRules.validateContact({ website: 'ftp://x.com' }),
     ).toThrow();
   });
 

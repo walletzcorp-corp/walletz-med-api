@@ -11,6 +11,7 @@ export interface TokenPayload {
   sub: string;
   tid: string;
   sid?: string; // sessão de suporte assistido
+  iat?: number; // emissão do token (segundos)
 }
 
 /**
@@ -30,6 +31,9 @@ export class IdentityLoader {
     });
     if (!user || user.status !== 'ACTIVE' || user.tenantId !== payload.tid) {
       throw new UnauthorizedError('Sessão inválida.');
+    }
+    if (this.issuedBeforeReset(payload, user.tokensValidAfter)) {
+      throw new UnauthorizedError('Sessão encerrada. Entre novamente.');
     }
     if (user.tenant.status !== 'ACTIVE') {
       throw new UnauthorizedError('Tenant indisponível.');
@@ -51,6 +55,17 @@ export class IdentityLoader {
       mfaEnabled: user.mfaEnabled,
       grants,
     };
+  }
+
+  /** Token emitido antes da última redefinição de senha não vale mais. */
+  private issuedBeforeReset(
+    payload: TokenPayload,
+    validAfter: Date | null,
+  ): boolean {
+    if (!validAfter || payload.iat === undefined) {
+      return false;
+    }
+    return payload.iat < Math.floor(validAfter.getTime() / 1000);
   }
 
   /**

@@ -30,7 +30,21 @@ export const BRAZILIAN_UFS = [
   'TO',
 ];
 
-const UNIT_CODE = /^[A-Z0-9][A-Z0-9_-]{1,19}$/;
+/** Fusos horários oferecidos para unidades brasileiras. */
+export const BRAZILIAN_TIMEZONES = [
+  'America/Sao_Paulo',
+  'America/Manaus',
+  'America/Cuiaba',
+  'America/Belem',
+  'America/Fortaleza',
+  'America/Recife',
+  'America/Bahia',
+  'America/Campo_Grande',
+  'America/Porto_Velho',
+  'America/Boa_Vista',
+  'America/Rio_Branco',
+  'America/Noronha',
+];
 
 export interface UnitFields {
   unitCode: string;
@@ -44,19 +58,6 @@ export interface UnitFields {
 
 /** Regras de negócio da unidade, sem dependência de banco ou HTTP. */
 export class UnitRules {
-  /** Normaliza o código (maiúsculo, sem espaços) e valida o formato. */
-  static normalizeCode(code: string): string {
-    const value = String(code ?? '')
-      .trim()
-      .toUpperCase();
-    if (!UNIT_CODE.test(value)) {
-      throw new ValidationError(
-        'Código da unidade deve ter 2 a 20 caracteres (letras, números, - ou _).',
-      );
-    }
-    return value;
-  }
-
   /** Valida UF brasileira e devolve em maiúsculas. */
   static normalizeUf(uf: string): string {
     const value = String(uf ?? '')
@@ -68,11 +69,10 @@ export class UnitRules {
     return value;
   }
 
-  /** Valida o fuso horário contra a lista IANA suportada pelo runtime. */
+  /** Valida o fuso horário contra a lista de fusos brasileiros oferecida na tela. */
   static validateTimezone(timezone: string): string {
-    const supported = Intl.supportedValuesOf('timeZone');
     const value = String(timezone ?? '').trim();
-    if (!supported.includes(value) && value !== 'UTC') {
+    if (!BRAZILIAN_TIMEZONES.includes(value)) {
       throw new ValidationError('Fuso horário inválido.');
     }
     return value;
@@ -80,17 +80,14 @@ export class UnitRules {
 
   /**
    * Lista as pendências que impedem a ativação (BR-ORG-006).
-   * Retorna lista vazia quando a unidade está pronta.
+   * Endereço, município, UF, responsável, telefone e fuso são opcionais; só nome e código
+   * (gerado pelo sistema) são exigidos. Retorna lista vazia quando a unidade está pronta.
    */
   static activationPending(unit: UnitFields): string[] {
     const pending: string[] = [];
     const required: Array<[keyof UnitFields, string]> = [
       ['name', 'nome'],
       ['unitCode', 'código'],
-      ['address', 'endereço'],
-      ['municipality', 'município'],
-      ['uf', 'UF'],
-      ['responsibleName', 'responsável'],
     ];
     for (const [field, label] of required) {
       const value = unit[field];
@@ -105,13 +102,11 @@ export class UnitRules {
     return pending;
   }
 
-  /** O código fica estável depois de a unidade deixar de ser rascunho (BR-ORG-005). */
-  static assertCodeChangeAllowed(status: string): void {
-    if (status !== 'RASCUNHO') {
-      throw new ConflictError(
-        'O código da unidade não pode ser alterado após a ativação.',
-      );
-    }
+  /** O código é gerado pelo sistema e nunca pode ser alterado. */
+  static assertCodeImmutable(): never {
+    throw new ConflictError(
+      'O código da unidade é gerado pelo sistema e não pode ser alterado.',
+    );
   }
 
   /** Unidade bloqueada ou inativa não recebe novas operações, só consulta (BR-ORG-004). */

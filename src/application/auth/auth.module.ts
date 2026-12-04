@@ -5,6 +5,7 @@ import { AccessGuard } from './access.guard';
 import { AuthService } from './auth.service';
 import { IdentityLoader } from './identity.loader';
 import { MfaService } from './mfa.service';
+import { PasswordResetService } from './password-reset.service';
 import { OidcSsoProvider } from './sso.provider';
 import { AuthController } from '../../apresentation/controllers/auth.controller';
 
@@ -34,6 +35,7 @@ import { AuthController } from '../../apresentation/controllers/auth.controller'
     AuthService,
     IdentityLoader,
     MfaService,
+    PasswordResetService,
     OidcSsoProvider,
     { provide: APP_GUARD, useClass: AccessGuard },
   ],

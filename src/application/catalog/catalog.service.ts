@@ -19,6 +19,8 @@ import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
 import { OrgContextService } from '../shared/org-context.service';
 import { StatusHistoryService } from '../shared/status-history.service';
+import { CodeSequenceService } from '../shared/code-sequence.service';
+import { canAccessUnit } from '../../common/security/authorization';
 import { buildMeta } from '../../apresentation/dto/pagination.dto';
 import {
   CreatePriceDto,
@@ -43,6 +45,7 @@ export class CatalogService {
     private readonly audit: AuditService,
     private readonly history: StatusHistoryService,
     private readonly events: DomainEventsService,
+    private readonly codes: CodeSequenceService,
   ) {}
 
   /** Lista versões do catálogo com busca e filtros. */
@@ -79,21 +82,14 @@ export class CatalogService {
     return this.toResponse(await this.findInTenant(id));
   }
 
-  /** Cria um serviço (versão 1, Rascunho). O código é único no tenant. */
+  /** Cria um serviço (versão 1, Rascunho). O código (CAT-0001...) é gerado pelo sistema. */
   async create(dto: CreateServiceDto) {
     const org = await this.orgContext.currentOrganization();
     OrganizationRules.assertAllowsBusinessOperations(org.status);
-    const code = dto.code.trim().toUpperCase();
     const specialtyId = await this.validSpecialty(dto.specialtyId);
-    const existing = await this.prisma.catalogService.count({
-      where: { tenantId: org.tenantId, code },
-    });
-    if (existing > 0) {
-      throw new ConflictError(
-        'Já existe serviço com este código. Crie uma nova versão.',
-      );
-    }
+    let code = '';
     const created = await this.prisma.$transaction(async (tx) => {
+      code = await this.codes.next(tx, org.id, 'catalog');
       const service = await tx.catalogService.create({
         data: {
           tenantId: org.tenantId,
@@ -128,6 +124,93 @@ export class CatalogService {
       return service;
     });
     return this.get(created.id);
+  }
+
+  /**
+   * Itens do catálogo da organização com a configuração da unidade (disponibilidade e preço
+   * próprio). Mostra a versão mais recente de cada código.
+   */
+  async listForUnit(unitId: string) {
+    await this.assertUnitAccess(unitId, 'catalog:read');
+    const services = await this.prisma.catalogService.findMany({
+      where: { tenantId: currentTenantId() },
+      include: { specialty: true, priceRules: true },
+      orderBy: [{ code: 'asc' }, { version: 'desc' }],
+    });
+    const configs = await this.prisma.unitCatalogItem.findMany({
+      where: { tenantId: currentTenantId(), unitId },
+    });
+    const latestByCode = new Map<string, (typeof services)[number]>();
+    for (const service of services) {
+      if (!latestByCode.has(service.code)) {
+        latestByCode.set(service.code, service);
+      }
+    }
+    return Array.from(latestByCode.values()).map((service) => {
+      const config = configs.find((item) => item.serviceCode === service.code);
+      return {
+        ...this.toResponse(service),
+        unitConfig: {
+          configured: config !== undefined,
+          available: config?.available ?? false,
+          priceCents: config?.priceCents ?? null,
+        },
+      };
+    });
+  }
+
+  /** Habilita/desabilita um item do catálogo na unidade e define o preço próprio (opcional). */
+  async setUnitItem(
+    unitId: string,
+    serviceCode: string,
+    available: boolean,
+    priceCents?: number,
+  ) {
+    const unit = await this.assertUnitAccess(unitId, 'catalog:write');
+    const org = await this.orgContext.currentOrganization();
+    OrganizationRules.assertAllowsBusinessOperations(org.status);
+    const exists = await this.prisma.catalogService.count({
+      where: { tenantId: unit.tenantId, code: serviceCode },
+    });
+    if (exists === 0) {
+      throw new NotFoundError('Item do catálogo');
+    }
+    const price = priceCents ?? null;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.unitCatalogItem.upsert({
+        where: { unitId_serviceCode: { unitId, serviceCode } },
+        create: {
+          tenantId: unit.tenantId,
+          unitId,
+          serviceCode,
+          available,
+          priceCents: price,
+        },
+        update: { available, priceCents: price },
+      });
+      await this.audit.record(
+        {
+          action: 'UNIT_CATALOG_CHANGED',
+          object: `Unit:${unitId}`,
+          unitId,
+          changes: { serviceCode, available, priceCents: price },
+        },
+        tx,
+      );
+    });
+    return { unitId, serviceCode, available, priceCents: price };
+  }
+
+  /** Confere que a unidade é do tenant e está no escopo do ator; senão 404. */
+  private async assertUnitAccess(
+    unitId: string,
+    permission: 'catalog:read' | 'catalog:write',
+  ) {
+    const unit = await this.orgContext.assertUnitInTenant(unitId);
+    if (!canAccessUnit(currentIdentity(), permission, unit.id)) {
+      throw new NotFoundError('Unidade');
+    }
+    return unit;
   }
 
   /** Edita uma versão em Rascunho (aprovada/publicada não se altera). */

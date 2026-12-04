@@ -6,6 +6,7 @@ import {
   Param,
   ParseUUIDPipe,
   Patch,
+  Put,
   Post,
   Query,
 } from '@nestjs/common';
@@ -16,6 +17,7 @@ import { ChangeStatusDto } from '../dto/organization.dto';
 import {
   CreateResourceDto,
   ListResourcesQueryDto,
+  SetSharedUnitsDto,
   UpdateResourceDto,
 } from '../dto/resource.dto';
 
@@ -69,6 +71,17 @@ export class ResourceController {
     @Body() dto: ChangeStatusDto,
   ) {
     return this.resources.changeStatus(id, dto);
+  }
+
+  /** Define as unidades que compartilham o recurso (mesma organização). */
+  @Put(':id/shared-units')
+  @RequirePermission('resource:write')
+  @ApiOperation({ summary: 'Compartilhar recurso com outras unidades' })
+  setSharedUnits(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SetSharedUnitsDto,
+  ) {
+    return this.resources.setSharedUnits(id, dto.unitIds);
   }
 
   /** Histórico do recurso. */

@@ -19,6 +19,8 @@ import {
   LINK_TRANSITIONS,
 } from '../../common/state/state-machine';
 import { OrganizationRules } from '../../entities/organization.entity';
+import { CouncilRegistration } from '../../entities/council-registration';
+import { CodeSequenceService } from '../shared/code-sequence.service';
 import { UnitRules } from '../../entities/unit.entity';
 import { AuditService } from '../shared/audit.service';
 import { DomainEventsService } from '../shared/domain-events.service';
@@ -44,6 +46,7 @@ export class ProfessionalService {
     private readonly audit: AuditService,
     private readonly history: StatusHistoryService,
     private readonly events: DomainEventsService,
+    private readonly codes: CodeSequenceService,
   ) {}
 
   /** Lista profissionais do tenant com busca por nome/registro. */
@@ -53,6 +56,9 @@ export class ProfessionalService {
     };
     if (query.status) {
       where.status = query.status as any;
+    }
+    if (query.unitId) {
+      where.links = { some: { unitId: query.unitId } };
     }
     if (query.q) {
       where.OR = [
@@ -87,12 +93,17 @@ export class ProfessionalService {
     OrganizationRules.assertAllowsBusinessOperations(org.status);
     const tenantId = org.tenantId;
     const specialtyIds = await this.validSpecialtyIds(dto.specialtyIds ?? []);
+    const registration = CouncilRegistration.validate(
+      dto.councilType,
+      dto.councilUf,
+      dto.councilNumber,
+    );
     const data = {
       tenantId,
       name: OrganizationRules.requireText(dto.name, 'Nome'),
-      councilType: dto.councilType,
-      councilNumber: dto.councilNumber.trim().toUpperCase(),
-      councilUf: UnitRules.normalizeUf(dto.councilUf),
+      councilType: registration.type,
+      councilNumber: registration.number,
+      councilUf: registration.uf,
       userId: await this.validUserId(dto.userId),
     };
     try {
@@ -349,9 +360,11 @@ export class ProfessionalService {
 
   /** Cria especialidade (código único no tenant). */
   async createSpecialty(dto: SpecialtyDto) {
-    const code = dto.code.trim().toUpperCase();
+    const org = await this.orgContext.currentOrganization();
+    let code = '';
     try {
       return await this.prisma.$transaction(async (tx) => {
+        code = await this.codes.next(tx, org.id, 'specialty');
         const created = await tx.specialty.create({
           data: { tenantId: currentTenantId(), code, name: dto.name.trim() },
         });

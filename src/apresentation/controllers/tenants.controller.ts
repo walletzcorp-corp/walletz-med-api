@@ -8,14 +8,39 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { PaginationQueryDto } from '../dto/pagination.dto';
 import { TenantsService } from '../../application/tenant/tenants.service';
 import { RequirePermission } from '../../common/security/decorators';
 import {
   CreateTenantDto,
   UpdateTenantStatusDto,
 } from '../dto/organization.dto';
+
+/** Filtros dos logs administrativos (painel ADM). */
+class PlatformAuditQueryDto extends PaginationQueryDto {
+  @IsOptional()
+  @IsUUID()
+  tenantId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  action?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  from?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  to?: string;
+}
 
 /** Provisionamento de tenants: exclusivo do administrador da plataforma. */
 @ApiTags('Tenants')
@@ -40,6 +65,30 @@ export class TenantsController {
   @ApiOperation({ summary: 'Listar tenants' })
   list() {
     return this.tenants.list();
+  }
+
+  /** Consulta de CNPJ para preencher o cadastro da organização (razão social e endereço). */
+  @Get('cnpj-lookup/:cnpj')
+  @RequirePermission('tenant:provision')
+  @ApiOperation({ summary: 'Consultar CNPJ (painel ADM)' })
+  lookup(@Param('cnpj') cnpj: string) {
+    return this.tenants.lookupCnpj(cnpj);
+  }
+
+  /** Logs administrativos de todas as organizações. */
+  @Get('audit/logs')
+  @RequirePermission('tenant:provision')
+  @ApiOperation({ summary: 'Logs administrativos (painel ADM)' })
+  auditLogs(@Query() query: PlatformAuditQueryDto) {
+    return this.tenants.auditLogs(query);
+  }
+
+  /** Histórico de estados da organização e de suas unidades. */
+  @Get(':id/history')
+  @RequirePermission('tenant:provision')
+  @ApiOperation({ summary: 'Histórico de estados (painel ADM)' })
+  history(@Param('id', ParseUUIDPipe) id: string) {
+    return this.tenants.stateHistory(id);
   }
 
   /** Suspende ou reativa um tenant. */

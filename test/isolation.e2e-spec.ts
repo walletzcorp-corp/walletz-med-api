@@ -29,7 +29,7 @@ describe('Isolamento multi-tenant (A tenta acessar B)', () => {
       .http()
       .post('/specialties')
       .set(tb)
-      .send({ code: 'CARDIO', name: 'Cardiologia' });
+      .send({ name: 'Cardiologia' });
     ids.specialty = spec.body.id;
     const prof = await ctx
       .http()
@@ -55,14 +55,12 @@ describe('Isolamento multi-tenant (A tenta acessar B)', () => {
     ids.link = link.body.id;
     const res = await ctx.http().post('/resources').set(tb).send({
       unitId: ids.unit,
-      code: 'SALA-1',
       type: 'ROOM',
       name: 'Sala 1',
       capacity: 1,
     });
     ids.resource = res.body.id;
     const svc = await ctx.http().post('/catalog/services').set(tb).send({
-      code: 'CONS',
       kind: 'SERVICE',
       name: 'Consulta',
       durationMinutes: 30,
@@ -211,7 +209,6 @@ describe('Isolamento multi-tenant (A tenta acessar B)', () => {
     expect(specB.status).toBe(422);
     const resB = await ctx.http().post('/resources').set(ta()).send({
       unitId: ids.unit,
-      code: 'INV-1',
       type: 'ROOM',
       name: 'Invasora',
       capacity: 1,
@@ -229,7 +226,6 @@ describe('Isolamento multi-tenant (A tenta acessar B)', () => {
       });
     expect(invite.status).toBe(404);
     const svc = await ctx.http().post('/catalog/services').set(ta()).send({
-      code: 'INV',
       kind: 'SERVICE',
       name: 'Inv',
       durationMinutes: 30,
@@ -267,7 +263,7 @@ describe('Isolamento multi-tenant (A tenta acessar B)', () => {
       .http()
       .post('/units')
       .set(ta())
-      .send({ code: 'FORJ-1', name: 'Forjada', tenantId: b.tenantId });
+      .send({ name: 'Forjada', tenantId: b.tenantId });
     expect(body.status).toBe(400);
     const header = await ctx
       .http()

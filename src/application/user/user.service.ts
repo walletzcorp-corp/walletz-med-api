@@ -290,6 +290,53 @@ export class UserService {
     return this.get(userId);
   }
 
+  /**
+   * Promove o usuário a administrador da organização (ação crítica, com motivo obrigatório).
+   * Cria o vínculo ORG_ADMIN de escopo total; os vínculos anteriores permanecem.
+   */
+  async promoteToAdmin(userId: string, reason: string) {
+    const org = await this.orgContext.currentOrganization();
+    OrganizationRules.assertAllowsBusinessOperations(org.status);
+    const motive = OrganizationRules.assertReason(reason);
+    const user = await this.findInTenant(userId);
+    if (user.status !== 'ACTIVE' && user.status !== 'INVITED') {
+      throw new ConflictError(
+        'Somente usuários ativos ou convidados podem ser promovidos.',
+      );
+    }
+    const now = new Date();
+    const alreadyAdmin = user.memberships.some(
+      (m: any) =>
+        m.role === 'ORG_ADMIN' &&
+        m.unitId === null &&
+        m.status === 'ACTIVE' &&
+        (m.endsAt === null || m.endsAt > now),
+    );
+    if (alreadyAdmin) {
+      throw new ConflictError('O usuário já é administrador da organização.');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      const created = await tx.membership.create({
+        data: { tenantId: user.tenantId, userId, role: 'ORG_ADMIN' },
+      });
+      await this.audit.record(
+        {
+          action: 'USER_PROMOTED_TO_ADMIN',
+          object: `Membership:${created.id}`,
+          changes: { userId, role: 'ORG_ADMIN', reason: motive },
+        },
+        tx,
+      );
+      await this.events.publish(
+        'membership.changed',
+        { userId, role: 'ORG_ADMIN' },
+        {},
+        tx,
+      );
+    });
+    return this.get(userId);
+  }
+
   /** Suspende, reativa, encerra ou altera a vigência de um vínculo (ação crítica). */
   async updateMembership(membershipId: string, dto: UpdateMembershipDto) {
     const membership = await this.prisma.membership.findFirst({
@@ -426,6 +473,7 @@ export class UserService {
       name: row.name,
       email: identity.supportAccessId ? this.maskEmail(row.email) : row.email,
       status: row.status,
+      phone: row.phone ?? null,
       mfaEnabled: row.mfaEnabled,
       rowVersion: row.rowVersion,
       createdAt: row.createdAt,

@@ -89,6 +89,11 @@ export class ListProfessionalsQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsIn(['ACTIVE', 'INACTIVE'])
   status?: string;
+
+  /** Somente profissionais com vínculo na unidade informada. */
+  @IsOptional()
+  @IsUUID()
+  unitId?: string;
 }
 
 export class CreateLinkDto {
@@ -125,12 +130,8 @@ export class EligibilityQueryDto {
   at?: string;
 }
 
+/** Especialidade: o código (ESP-0001...) é gerado pelo servidor. */
 export class SpecialtyDto {
-  @IsString()
-  @MinLength(2)
-  @MaxLength(30)
-  code!: string;
-
   @IsString()
   @MinLength(2)
   @MaxLength(120)

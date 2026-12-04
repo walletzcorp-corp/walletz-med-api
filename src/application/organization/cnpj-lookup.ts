@@ -8,6 +8,11 @@ export interface CnpjRegistration {
   situation: string | null;
   municipality: string | null;
   uf: string | null;
+  zipCode: string | null;
+  street: string | null;
+  streetNumber: string | null;
+  complement: string | null;
+  district: string | null;
 }
 
 /** Contrato de um provedor de consulta cadastral de CNPJ. */
@@ -53,6 +58,11 @@ export class BrasilApiCnpjProvider implements CnpjLookupProvider {
       situation: body.descricao_situacao_cadastral ?? null,
       municipality: body.municipio ?? null,
       uf: body.uf ?? null,
+      zipCode: body.cep ?? null,
+      street: body.logradouro ?? null,
+      streetNumber: body.numero ?? null,
+      complement: body.complemento ?? null,
+      district: body.bairro ?? null,
     };
   }
 }
