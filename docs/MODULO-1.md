@@ -54,8 +54,8 @@ npm run dev              # http://localhost:5173
 
 | Comando (em `walletz-med-api`) | O que roda |
 |---|---|
-| `npm test` | Unitários (CNPJ, state machines, autorização, TOTP, sanitização). |
-| `npm run test:e2e` | API + PostgreSQL real (banco `walletzmed_test` é **recriado** a cada execução): provisionamento, unidades, isolamento entre tenants, acesso/RBAC/MFA/convites, auditoria, cadastros, suporte temporário. |
+| `npm test` | Unitários (CNPJ, state machines, autorização, TOTP, sanitização, telefone, nome, códigos automáticos, registro em conselho, unidade). |
+| `npm run test:e2e` | API + PostgreSQL real (banco `walletzmed_test` é **recriado** a cada execução): provisionamento, unidades, isolamento entre tenants, acesso/RBAC/MFA/convites, auditoria, cadastros, suporte temporário, ajustes do módulo (CNPJ/endereço, recuperação de senha, promoção a admin, catálogo por unidade, recursos compartilhados). |
 | `npm run test:all` | Tudo acima. |
 | `npm run typecheck`, `npm run format:check`, `npm run build` | Qualidade estática e compilação. |
 
