@@ -1,37 +1,28 @@
-import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
-import { DomainExceptionFilter } from './common/filters/domain-exception.filter';
+import { configureApp } from './app.setup';
 
+/** Sobe a API: configura validação, CORS e Swagger. */
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
-  app.useGlobalFilters(new DomainExceptionFilter());
+  configureApp(app);
   app.enableShutdownHooks();
 
   const config = new DocumentBuilder()
     .setTitle('Walletz Med API')
-    .setDescription('API de retaguarda do Walletz Med (Tenants e Organizações)')
+    .setDescription('Módulo 1: Organização, Unidades e Acesso')
     .setVersion('1.0')
-    .addTag('Tenants')
+    .addBearerAuth()
     .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api', app, document);
-
-  const port = process.env.PORT ?? 3000;
+  SwaggerModule.setup('api', app, SwaggerModule.createDocument(app, config));
 
   app.enableCors({
-    origin: 'http://localhost:5173', // URL do seu front-end React
+    origin: (process.env.CORS_ORIGINS ?? 'http://localhost:5173').split(','),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE',
-    credentials: true, // Permite o envio de cookies/headers de sessão se necessário
+    exposedHeaders: ['x-correlation-id'],
   });
+  const port = process.env.PORT ?? 3000;
   await app.listen(port);
   console.log(`walletz-med-api rodando em http://localhost:${port}`);
 }

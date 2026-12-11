@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { UnitController } from 'src/apresentation/controllers/unit.controller';
 import { UnitService } from './unit.service';
+import { UnitController } from '../../apresentation/controllers/unit.controller';
 
 @Module({
   controllers: [UnitController],

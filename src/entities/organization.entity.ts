@@ -1,136 +1,104 @@
-import { randomUUID } from 'node:crypto';
-import { InvalidOrganizationError } from '../common/errors/organization.errors';
-import { UnitEntity } from './unit.entity';
+import { Cnpj } from './cnpj';
+import { Phone } from './phone';
+import { ConflictError, ValidationError } from '../common/errors/common.errors';
 
-export type OrgStatus = 'ACTIVE' | 'INACTIVE';
+export interface ContactInput {
+  contactEmail?: string | null;
+  contactPhone?: string | null;
+  website?: string | null;
+}
 
-export type TaxProfile =
-  'SIMPLES_NACIONAL' | 'LUCRO_PRESUMIDO' | 'LUCRO_REAL' | 'MEI';
+const EMAIL = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)*\.[A-Za-z]{2,}$/;
 
-export class OrganizationEntity {
-  // PROPRIEDADES
-  readonly id: string;
-  readonly tenantId: string;
-  legalName: string;
-  tradeName: string;
-  cnpjDigits: string;
-  taxProfile: TaxProfile;
-  regionalConfigId: string;
-  status: OrgStatus;
-  rowVersion: number;
-  readonly createdAt: Date;
-  updatedAt: Date;
-  Unit?: UnitEntity[] | null;
-
-  //FIM DAS PROPRIEDADES
-
-  private constructor(data: Omit<OrganizationEntity, 'update' | 'deactivate'>) {
-    this.id = data.id;
-    this.tenantId = data.tenantId;
-    this.legalName = data.legalName;
-    this.tradeName = data.tradeName;
-    this.cnpjDigits = data.cnpjDigits;
-    this.taxProfile = data.taxProfile;
-    this.regionalConfigId = data.regionalConfigId;
-    this.status = data.status;
-    this.rowVersion = data.rowVersion;
-    this.createdAt = data.createdAt;
-    this.updatedAt = data.updatedAt;
-    this.Unit = data.Unit ?? null;
+/** Regras de negócio da organização, sem dependência de banco ou HTTP. */
+export class OrganizationRules {
+  /** Exige texto não vazio e devolve-o sem espaços nas pontas. */
+  static requireText(value: string | undefined | null, label: string): string {
+    const text = String(value ?? '').trim();
+    if (text.length === 0) {
+      throw new ValidationError(`${label} é obrigatório.`);
+    }
+    return text;
   }
 
-  static createIsValid(
-    input: Pick<
-      OrganizationEntity,
-      | 'tenantId'
-      | 'legalName'
-      | 'tradeName'
-      | 'cnpjDigits'
-      | 'taxProfile'
-      | 'regionalConfigId'
-    >,
-  ): OrganizationEntity {
-    OrganizationEntity.assertCnpj(input.cnpjDigits);
-    OrganizationEntity.assertNonEmpty(input.legalName, 'Razão social');
-    OrganizationEntity.assertNonEmpty(input.tradeName, 'Nome fantasia');
-    const now = new Date();
-    return new OrganizationEntity({
-      ...input,
-      id: randomUUID(),
-      status: 'ACTIVE',
-      rowVersion: 1,
-      createdAt: now,
-      updatedAt: now,
-    });
+  /** Valida o CNPJ pelo algoritmo oficial e devolve a forma normalizada (BR-ORG-002). */
+  static normalizeCnpj(input: string): string {
+    if (!Cnpj.isValid(input)) {
+      throw new ValidationError('CNPJ inválido.');
+    }
+    return Cnpj.normalize(input);
   }
 
-  /* Reidrata a entidade a partir do registro do banco. */
-  static restore(
-    data: Omit<OrganizationEntity, 'update' | 'deactivate'>,
-  ): OrganizationEntity {
-    return new OrganizationEntity(data);
+  /** Valida contato e site e devolve apenas os campos informados, normalizados. */
+  static validateContact(input: ContactInput): ContactInput {
+    const result: ContactInput = {};
+    if (input.contactEmail !== undefined && input.contactEmail !== null) {
+      result.contactEmail = OrganizationRules.validateEmail(input.contactEmail);
+    }
+    if (input.contactPhone !== undefined) {
+      result.contactPhone = Phone.normalizeOptional(input.contactPhone);
+    }
+    if (input.website !== undefined) {
+      result.website = OrganizationRules.validateWebsite(input.website);
+    }
+    return result;
+  }
+
+  /** Valida o formato de um e-mail. */
+  static validateEmail(email: string): string {
+    const value = email.trim().toLowerCase();
+    if (!EMAIL.test(value)) {
+      throw new ValidationError('E-mail inválido.');
+    }
+    return value;
+  }
+
+  /** Site institucional: URL http(s) válida; vazio vira nulo. */
+  static validateWebsite(url: string | null): string | null {
+    const text = String(url ?? '').trim();
+    if (text.length === 0) {
+      return null;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(text);
+    } catch {
+      throw new ValidationError(
+        'Site inválido. Use o formato https://www.suaclinica.com.br.',
+      );
+    }
+    const allowed = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    if (!allowed || !parsed.hostname.includes('.')) {
+      throw new ValidationError(
+        'Site inválido. Use o formato https://www.suaclinica.com.br.',
+      );
+    }
+    return parsed.toString();
+  }
+
+  /** Organização encerrada não aceita nenhuma alteração (histórico permanece). */
+  static assertEditable(status: string): void {
+    if (status === 'CLOSED') {
+      throw new ConflictError(
+        'Organização encerrada não recebe novas operações.',
+      );
+    }
   }
 
   /**
-   * Atualiza campos com controle de concorrência optimista.
-   * @throws OrganizationVersionConflictError se expectedVersion !== rowVersion atual.
+   * Operações de negócio (criar unidade, convidar, etc.) exigem organização Ativa.
+   * Suspensa/Rascunho/Encerrada mantêm somente consulta (BR-ORG-013).
    */
-  update(
-    fields: Partial<
-      Pick<
-        OrganizationEntity,
-        | 'legalName'
-        | 'tradeName'
-        | 'cnpjDigits'
-        | 'taxProfile'
-        | 'regionalConfigId'
-      >
-    >,
-    expectedVersion: number,
-  ): void {
-    if (this.rowVersion !== expectedVersion) {
-      throw new OrganizationVersionConflictError(
-        `Conflito de versão: esperado ${expectedVersion}, atual ${this.rowVersion}.`,
-      );
-    }
-    if (fields.cnpjDigits !== undefined)
-      OrganizationEntity.assertCnpj(fields.cnpjDigits);
-    if (fields.legalName !== undefined)
-      OrganizationEntity.assertNonEmpty(fields.legalName, 'Razão social');
-    if (fields.tradeName !== undefined)
-      OrganizationEntity.assertNonEmpty(fields.tradeName, 'Nome fantasia');
-
-    Object.assign(this, fields);
-    this.rowVersion += 1;
-    this.updatedAt = new Date();
-  }
-
-  deactivate(): void {
-    this.status = 'INACTIVE';
-    this.rowVersion += 1;
-    this.updatedAt = new Date();
-  }
-
-  private static assertCnpj(cnpjDigits: string): void {
-    if (!/^[A-Za-z0-9]{12}\d{2}$/.test(cnpjDigits)) {
-      throw new InvalidOrganizationError(
-        'CNPJ deve conter exatamente 14 caracteres alfanuméricos válidos.',
+  static assertAllowsBusinessOperations(status: string): void {
+    if (status !== 'ACTIVE') {
+      throw new ConflictError(
+        'A organização precisa estar Ativa para esta operação.',
       );
     }
   }
 
-  private static assertNonEmpty(value: string, field: string): void {
-    if (!value?.trim()) {
-      throw new InvalidOrganizationError(`${field} é obrigatório.`);
-    }
-  }
-}
-
-// Re-exportado aqui para evitar importação circular nos erros da entidade
-export class OrganizationVersionConflictError extends Error {
-  readonly code = 'CONFLICT';
-  constructor(message: string) {
-    super(message);
-    this.name = 'OrganizationVersionConflictError';
+  /** Suspensão e encerramento exigem motivo (BR-ORG-003 / BR-ORG-013). */
+  static assertReason(reason: string | undefined | null): string {
+    return OrganizationRules.requireText(reason, 'Motivo');
   }
 }

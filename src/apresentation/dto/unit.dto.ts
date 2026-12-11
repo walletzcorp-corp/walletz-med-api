@@ -1,139 +1,103 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
-  IsEnum,
+  IsIn,
   IsInt,
-  IsNotEmpty,
   IsOptional,
   IsString,
-  IsTimeZone,
-  Length,
   MaxLength,
+  Min,
+  MinLength,
 } from 'class-validator';
+import { PaginationQueryDto } from './pagination.dto';
 
+/** Criação de unidade: o código é gerado pelo servidor e não é aceito na entrada. */
 export class CreateUnitDto {
-  @ApiProperty({
-    description: 'Nome da unidade',
-  })
   @IsString()
-  @IsNotEmpty()
-  @MaxLength(200)
+  @MinLength(2)
+  @MaxLength(150)
   name!: string;
 
-  @ApiProperty({
-    description:
-      'Código do país da unidade (padrão ISO 2 letras). Por enquanto, apenas BR.',
-    example: 'BR',
-    enum: ['BR'],
-  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  @Length(2, 2, {
-    message: 'O código do país deve ter exatamente 2 caracteres.',
-  })
-  country!: string;
+  @MaxLength(250)
+  address?: string;
 
-  @ApiProperty({
-    description: 'Endereço completo da unidade',
-    example: 'Av. Paulista, 1000 - Bela Vista',
-  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  address!: string;
+  @MaxLength(120)
+  municipality?: string;
 
-  @ApiProperty({
-    description: 'Município da unidade',
-    example: 'São Paulo',
-  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  municipality!: string;
+  @MaxLength(2)
+  uf?: string;
 
-  @ApiProperty({
-    description: 'UF (Estado) da unidade',
-    example: 'SP',
-  })
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  uf!: string;
+  @MaxLength(60)
+  timezone?: string;
 
-  @ApiProperty({
-    description: 'Fuso horário da unidade',
-  })
-  @IsTimeZone({ message: 'O timezone deve ser um fuso IANA válido' })
-  @IsNotEmpty()
-  timezone!: string;
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  responsibleName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  phone?: string;
 }
 
 export class UpdateUnitDto {
-  @ApiProperty({
-    description: 'Versão da unidade (rowVersion) para controle de concorrência',
-    example: 1,
-  })
+  @Type(() => Number)
   @IsInt()
-  @IsNotEmpty()
+  @Min(1)
   rowVersion!: number;
 
-  @ApiPropertyOptional({
-    description: 'Novo nome da unidade',
-    example: 'Unidade Central Jardins - Bloco B',
-  })
-  @IsString()
   @IsOptional()
-  @MaxLength(200)
+  @IsString()
+  @MinLength(2)
+  @MaxLength(150)
   name?: string;
 
-  @ApiPropertyOptional({
-    description:
-      'Novo código do país da unidade (padrão ISO 2 letras). Por enquanto, apenas BR.',
-  })
-  @IsString()
   @IsOptional()
-  @Length(2, 2)
-  country?: string;
-
-  @ApiPropertyOptional({
-    description: 'Novo endereço da unidade',
-    example: 'Av. Paulista, 1000 - Bela Vista',
-  })
   @IsString()
-  @IsOptional()
+  @MaxLength(250)
   address?: string;
 
-  @ApiPropertyOptional({
-    description: 'Novo município da unidade',
-    example: 'São Paulo',
-  })
-  @IsString()
   @IsOptional()
+  @IsString()
+  @MaxLength(120)
   municipality?: string;
 
-  @ApiPropertyOptional({
-    description: 'Nova UF (Estado) da unidade',
-    example: 'SP',
-  })
-  @ApiPropertyOptional({
-    description: 'Nova UF (Estado) da unidade',
-    example: 'SP',
-  })
-  @IsString()
   @IsOptional()
+  @IsString()
+  @MaxLength(2)
   uf?: string;
 
-  @ApiPropertyOptional({
-    description: 'Novo fuso horário da unidade',
-    example: 'America/Sao_Paulo',
-  })
-  @IsTimeZone()
   @IsOptional()
+  @IsString()
+  @MaxLength(60)
   timezone?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  responsibleName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  phone?: string;
 }
 
-export class BlockUnitDto {
-  @ApiProperty({
-    description: 'Motivo do bloqueio da unidade',
-    example: 'Manutenção programada',
-  })
+export class ListUnitsQueryDto extends PaginationQueryDto {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty({ message: 'O motivo do bloqueio é obrigatório.' })
-  reason!: string;
+  @MaxLength(100)
+  q?: string;
+
+  @IsOptional()
+  @IsIn(['RASCUNHO', 'ATIVA', 'BLOQUEADA', 'INATIVA'])
+  status?: string;
 }

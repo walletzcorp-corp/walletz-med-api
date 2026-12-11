@@ -1,196 +1,120 @@
-import { randomUUID } from 'node:crypto';
-import {
-  InvalidUnitError,
-  UnitChecklistPendingError,
-  UnitVersionConflictError,
-} from 'src/common/errors/unit.error';
-import { OrganizationEntity } from './organization.entity';
+import { ConflictError, ValidationError } from '../common/errors/common.errors';
 
-export type UnitStatus = 'RASCUNHO' | 'ATIVA' | 'INATIVA' | 'BLOQUEADA';
+export const BRAZILIAN_UFS = [
+  'AC',
+  'AL',
+  'AP',
+  'AM',
+  'BA',
+  'CE',
+  'DF',
+  'ES',
+  'GO',
+  'MA',
+  'MT',
+  'MS',
+  'MG',
+  'PA',
+  'PB',
+  'PR',
+  'PE',
+  'PI',
+  'RJ',
+  'RN',
+  'RS',
+  'RO',
+  'RR',
+  'SC',
+  'SP',
+  'SE',
+  'TO',
+];
 
-export class UnitEntity {
-  readonly id: string;
-  readonly organizationId: string;
-  readonly code: string; //readonly = imutável
-  name: string;
-  country: string;
-  address: string;
-  municipality: string;
-  uf: string;
-  timezone: string;
-  status: UnitStatus;
-  rowVersion: number;
-  readonly createdAt: Date;
-  updatedAt: Date;
-  organization?: OrganizationEntity | null;
+/** Fusos horários oferecidos para unidades brasileiras. */
+export const BRAZILIAN_TIMEZONES = [
+  'America/Sao_Paulo',
+  'America/Manaus',
+  'America/Cuiaba',
+  'America/Belem',
+  'America/Fortaleza',
+  'America/Recife',
+  'America/Bahia',
+  'America/Campo_Grande',
+  'America/Porto_Velho',
+  'America/Boa_Vista',
+  'America/Rio_Branco',
+  'America/Noronha',
+];
 
-  private constructor(
-    data: Omit<UnitEntity, 'activate' | 'block' | 'inactivate' | 'update'>,
-  ) {
-    this.id = data.id;
-    this.organizationId = data.organizationId;
-    this.code = data.code;
-    this.name = data.name;
-    this.country = data.country;
-    this.address = data.address;
-    this.municipality = data.municipality;
-    this.uf = data.uf;
-    this.timezone = data.timezone;
-    this.status = data.status;
-    this.rowVersion = data.rowVersion;
-    this.createdAt = data.createdAt;
-    this.updatedAt = data.updatedAt;
+export interface UnitFields {
+  unitCode: string;
+  name?: string | null;
+  address?: string | null;
+  municipality?: string | null;
+  uf?: string | null;
+  timezone?: string | null;
+  responsibleName?: string | null;
+}
+
+/** Regras de negócio da unidade, sem dependência de banco ou HTTP. */
+export class UnitRules {
+  /** Valida UF brasileira e devolve em maiúsculas. */
+  static normalizeUf(uf: string): string {
+    const value = String(uf ?? '')
+      .trim()
+      .toUpperCase();
+    if (!BRAZILIAN_UFS.includes(value)) {
+      throw new ValidationError('UF inválida.');
+    }
+    return value;
   }
 
-  static create(input: {
-    organizationId: string;
-    code: string;
-    name: string;
-    country: string;
-    address: string;
-    municipality: string;
-    uf: string;
-    timezone: string;
-  }): UnitEntity {
-    const now = new Date();
-
-    return new UnitEntity({
-      id: randomUUID(),
-      organizationId: input.organizationId,
-      code: input.code.trim(),
-      name: input.name.trim(),
-      country: input.country.trim().toUpperCase(),
-      address: input.address.trim(),
-      municipality: input.municipality.trim(),
-      uf: input.uf.trim().toUpperCase(),
-      timezone: input.timezone.trim(),
-      status: 'RASCUNHO', //unidade sempre nasce como rascunho
-      rowVersion: 1,
-      createdAt: now,
-      updatedAt: now,
-    });
-  }
-  static restore(data: {
-    id: string;
-    organizationId: string;
-    unitCode: string;
-    name: string | null;
-    country: string;
-    address: string | null;
-    municipality: string | null;
-    uf: string | null;
-    timezone: string | null;
-    status: UnitStatus;
-    row_version: number;
-    createdAt: Date;
-    updatedAt: Date;
-  }): UnitEntity {
-    return new UnitEntity({
-      id: data.id,
-      organizationId: data.organizationId,
-      code: data.unitCode,
-      name: data.name ?? '',
-      country: data.country ?? 'BR',
-      address: data.address ?? '',
-      municipality: data.municipality ?? '',
-      uf: data.uf ?? '',
-      timezone: data.timezone ?? '',
-      status: data.status,
-      rowVersion: data.row_version,
-      createdAt: data.createdAt,
-      updatedAt: data.updatedAt,
-    });
+  /** Valida o fuso horário contra a lista de fusos brasileiros oferecida na tela. */
+  static validateTimezone(timezone: string): string {
+    const value = String(timezone ?? '').trim();
+    if (!BRAZILIAN_TIMEZONES.includes(value)) {
+      throw new ValidationError('Fuso horário inválido.');
+    }
+    return value;
   }
 
-  activate(): void {
-    if (this.status === 'ATIVA') return; //trava contra ação desnecessaria se unit ja estiver ativa
+  /**
+   * Lista as pendências que impedem a ativação (BR-ORG-006).
+   * Endereço, município, UF, responsável, telefone e fuso são opcionais; só nome e código
+   * (gerado pelo sistema) são exigidos. Retorna lista vazia quando a unidade está pronta.
+   */
+  static activationPending(unit: UnitFields): string[] {
+    const pending: string[] = [];
+    const required: Array<[keyof UnitFields, string]> = [
+      ['name', 'nome'],
+      ['unitCode', 'código'],
+    ];
+    for (const [field, label] of required) {
+      const value = unit[field];
+      if (
+        value === null ||
+        value === undefined ||
+        String(value).trim() === ''
+      ) {
+        pending.push(label);
+      }
+    }
+    return pending;
+  }
 
-    if (this.status === 'INATIVA') {
-      //SE ESTIVER INATIVA, FAZ O CHECK LIST DE VERIFICAÇÃO P/ ATIVAR
-      throw new InvalidUnitError(
-        'Unidade inativa não pode ser ativada diretamente.',
+  /** O código é gerado pelo sistema e nunca pode ser alterado. */
+  static assertCodeImmutable(): never {
+    throw new ConflictError(
+      'O código da unidade é gerado pelo sistema e não pode ser alterado.',
+    );
+  }
+
+  /** Unidade bloqueada ou inativa não recebe novas operações, só consulta (BR-ORG-004). */
+  static assertAllowsOperations(status: string): void {
+    if (status === 'BLOQUEADA' || status === 'INATIVA') {
+      throw new ConflictError(
+        'Unidade bloqueada ou inativa não recebe novas operações.',
       );
-    }
-
-    const pendingFields: string[] = [];
-    if (!this.name?.trim()) pendingFields.push('nome');
-    if (!this.country?.trim()) pendingFields.push('país');
-    if (!this.code?.trim()) pendingFields.push('código');
-    if (!this.address?.trim()) pendingFields.push('endereço');
-    if (!this.municipality?.trim()) pendingFields.push('município');
-    if (!this.uf?.trim()) pendingFields.push('UF');
-    if (!this.timezone?.trim()) pendingFields.push('fuso horário');
-
-    if (pendingFields.length > 0) {
-      throw new UnitChecklistPendingError(pendingFields);
-    }
-
-    this.status = 'ATIVA';
-    this.rowVersion += 1;
-    this.updatedAt = new Date();
-  }
-
-  block(reason: string): void {
-    if (!reason?.trim()) {
-      throw new InvalidUnitError('O motivo do bloqueio é obrigatório.');
-    }
-    if (this.status === 'INATIVA') {
-      throw new InvalidUnitError('Unidade inativa não pode ser bloqueada.');
-    }
-    this.status = 'BLOQUEADA';
-    this.rowVersion += 1;
-    this.updatedAt = new Date();
-  }
-
-  inactivate(): void {
-    this.status = 'INATIVA';
-    this.rowVersion += 1;
-    this.updatedAt = new Date();
-  }
-
-  update(
-    fields: Partial<
-      Pick<
-        UnitEntity,
-        'name' | 'country' | 'address' | 'municipality' | 'uf' | 'timezone'
-      >
-    >,
-    expectedVersion: number,
-  ): void {
-    if (this.rowVersion !== expectedVersion) {
-      throw new UnitVersionConflictError(
-        `Conflito de versão: esperado ${expectedVersion}, atual ${this.rowVersion}.`,
-      );
-    }
-
-    if (fields.country) UnitEntity.assertCountry(fields.country);
-
-    if (fields.timezone) UnitEntity.assertTimezone(fields.timezone);
-
-    if (fields.uf) UnitEntity.assertUf(fields.uf);
-
-    Object.assign(this, fields);
-    this.rowVersion += 1;
-    this.updatedAt = new Date();
-  }
-
-  private static assertCountry(country: string): void {
-    const allowedContries = ['BR'];
-    if (!allowedContries.includes(country.toUpperCase())) {
-      throw new InvalidUnitError(`País '${country}' não é suportado no momento. 
-        Paises suportados: ${allowedContries.join(', ')}`);
-    }
-  }
-
-  private static assertTimezone(tz: string): void {
-    if (!Intl.supportedValuesOf('timeZone').includes(tz)) {
-      throw new InvalidUnitError(`Fuso horário IANA '${tz}' é inválido.`);
-    }
-  }
-
-  private static assertUf(uf: string): void {
-    if (!/^[A-Z]{2}$/.test(uf.toUpperCase())) {
-      throw new InvalidUnitError('UF deve conter exatamente 2 letras.');
     }
   }
 }

@@ -1,17 +1,29 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
-import { TenantsModule } from './application/tenant/tenants.module';
-import { UnitModule } from './application/unit/unit.module';
+import { SharedModule } from './application/shared/shared.module';
+import { AuthModule } from './application/auth/auth.module';
 import { OrganizationModule } from './application/organization/organization.module';
+import { UnitModule } from './application/unit/unit.module';
+import { UserModule } from './application/user/user.module';
+import { ProfessionalModule } from './application/professional/professional.module';
+import { ResourceModule } from './application/resource/resource.module';
+import { CatalogModule } from './application/catalog/catalog.module';
+import { SupportModule } from './application/support/support.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,
-    TenantsModule,
-    UnitModule,
+    SharedModule,
+    AuthModule,
     OrganizationModule,
+    UnitModule,
+    UserModule,
+    ProfessionalModule,
+    ResourceModule,
+    CatalogModule,
+    SupportModule,
   ],
 })
 export class AppModule {}

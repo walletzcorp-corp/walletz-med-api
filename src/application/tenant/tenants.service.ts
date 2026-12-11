@@ -1,166 +1,389 @@
-import {
-  Injectable,
-  NotFoundException,
-  ConflictException,
-  BadRequestException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
-import { TenantEntity } from '../../entities/tenant.entity';
-import { OrganizationEntity } from '../../entities/organization.entity';
+import {
+  currentIdentity,
+  currentTenantId,
+} from '../../common/context/request-context';
+import {
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+} from '../../common/errors/common.errors';
+import { sha256 } from '../../common/security/crypto';
+import { OrganizationRules } from '../../entities/organization.entity';
+import { UnitRules } from '../../entities/unit.entity';
+import { PersonName } from '../../entities/person-name';
+import { Phone } from '../../entities/phone';
+import { CodeGenerator } from '../../entities/codes';
+import {
+  CnpjLookupService,
+  CnpjRegistration,
+} from '../organization/cnpj-lookup';
+import {
+  buildMeta,
+  PaginationQueryDto,
+} from '../../apresentation/dto/pagination.dto';
+import { AuditService } from '../shared/audit.service';
+import { DomainEventsService } from '../shared/domain-events.service';
+import { IdempotencyService } from '../shared/idempotency.service';
+import { StatusHistoryService } from '../shared/status-history.service';
 import {
   CreateTenantDto,
-  UpdateOrganizationDto,
   UpdateTenantStatusDto,
-} from '../../apresentation/dto/tenant.dto';
+} from '../../apresentation/dto/organization.dto';
 
+const INVITE_TTL_DAYS = 7;
+
+/** Provisionamento de tenants (administrador da plataforma). */
 @Injectable()
 export class TenantsService {
-  constructor(private readonly prisma: PrismaService) { }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly events: DomainEventsService,
+    private readonly history: StatusHistoryService,
+    private readonly idempotency: IdempotencyService,
+    private readonly cnpjLookup: CnpjLookupService,
+  ) {}
 
-  async create(dto: CreateTenantDto) {
-    await this.assertRegionalConfigAvailable(dto.regionalConfigId);
-
-    const tenant = TenantEntity.create();
-
-    const organization = OrganizationEntity.createIsValid({
-      tenantId: tenant.id,
-      legalName: dto.legalName,
-      tradeName: dto.tradeName,
-      cnpjDigits: dto.cnpjDigits,
-      taxProfile: dto.taxProfile,
-      regionalConfigId: dto.regionalConfigId,
-    });
-
-    await this.prisma.$transaction([
-      this.prisma.tenant.create({
-        data: {
-          id: tenant.id,
-          key: tenant.key,
-          status: tenant.status,
-          createdAt: tenant.createdAt,
-        },
-      }),
-      this.prisma.organization.create({
-        data: {
-          id: organization.id,
-          tenantId: organization.tenantId,
-          legalName: organization.legalName,
-          tradeName: organization.tradeName,
-          cnpjDigits: organization.cnpjDigits,
-          taxProfile: organization.taxProfile,
-          regionalConfigId: organization.regionalConfigId,
-          status: organization.status,
-          rowVersion: organization.rowVersion,
-          createdAt: organization.createdAt,
-          updatedAt: organization.updatedAt,
-        }
-      }),
-    ]);
-
-    tenant.organization = organization;
-    return tenant;
+  /**
+   * Cria tenant + organização (Rascunho) + primeiro administrador convidado em UMA
+   * transação (BR-ORG-001): ou tudo é criado ou nada. Devolve o token do convite
+   * uma única vez, para o administrador da plataforma entregar ao cliente.
+   */
+  create(dto: CreateTenantDto, idempotencyKey?: string) {
+    return this.idempotency.run(
+      currentTenantId(),
+      idempotencyKey,
+      'POST /tenants',
+      () => this.provision(dto),
+    );
   }
 
-  async findAll() {
+  /**
+   * Visão do painel ADM: organizações com código, situação e suas unidades (código, nome,
+   * estado e localidade). Não traz usuários, profissionais, recursos nem catálogo.
+   */
+  async list() {
     const rows = await this.prisma.tenant.findMany({
+      where: { organization: { isNot: null } },
       orderBy: { createdAt: 'desc' },
-      include: { organization: true },
+      include: {
+        organization: {
+          include: { units: { orderBy: { unitCode: 'asc' } } },
+        },
+      },
     });
-
     return rows.map((row) => ({
-      tenant: TenantEntity.restore(row),
-      organization: row.organization
-        ? OrganizationEntity.restore(row.organization)
-        : null,
+      tenantId: row.id,
+      status: row.status,
+      createdAt: row.createdAt,
+      organization: {
+        id: row.organization!.id,
+        code: row.organization!.code,
+        legalName: row.organization!.legalName,
+        tradeName: row.organization!.tradeName,
+        cnpjDigits: row.organization!.cnpjDigits,
+        status: row.organization!.status,
+        city: row.organization!.city,
+        state: row.organization!.state,
+      },
+      units: row.organization!.units.map((unit) => ({
+        id: unit.id,
+        code: unit.unitCode,
+        name: unit.name,
+        status: unit.status,
+        municipality: unit.municipality,
+        uf: unit.uf,
+      })),
     }));
   }
 
-  async findOne(id: string) {
-    const row = await this.prisma.tenant.findUnique({
-      where: { id },
-      include: { organization: true },
-    });
-
-    if (!row) throw new NotFoundException('Tenant não encontrado.');
-
-    return TenantEntity.restore(row);
+  /** Consulta cadastral de CNPJ para o formulário de criação de organização (painel ADM). */
+  lookupCnpj(cnpj: string) {
+    return this.cnpjLookup.lookup(cnpj);
   }
 
-  async getOrganization() {
-    const row = await this.prisma.organization.findMany({
-      orderBy: { createdAt: 'desc' },
-    });
-
-    return row.map((row) => OrganizationEntity.restore(row));
-  }
-
-  async updateStatus(id: string, dto: UpdateTenantStatusDto) {
-    const row = await this.prisma.tenant.findUnique({ where: { id } });
-    if (!row) throw new NotFoundException('Tenant não encontrado.');
-
-    const tenant = TenantEntity.restore(row);
-
-    switch (dto.status) {
-      case 'ACTIVE':
-        tenant.activate();
-        break;
-      case 'INACTIVE':
-        tenant.deactivate();
-        break;
-      case 'SUSPENDED':
-        tenant.suspend();
-        break;
-      default:
-        throw new BadRequestException(`Status inválido: ${dto.status}.`);
-    }
-
-    await this.prisma.tenant.update({
-      where: { id },
-      data: { status: tenant.status },
-    });
-  }
-
-  async updateOrganization(tenantId: string, dto: UpdateOrganizationDto) {
-    const { rowVersion, ...fields } = dto;
-    const orgRow = await this.prisma.organization.findUnique({
+  /**
+   * Histórico de estados da organização, do tenant e de suas unidades, do mais recente ao
+   * mais antigo. Exibido somente no painel ADM.
+   */
+  async stateHistory(tenantId: string) {
+    const organization = await this.prisma.organization.findUnique({
       where: { tenantId },
+      include: { units: true },
     });
+    if (!organization) {
+      throw new NotFoundError('Tenant');
+    }
+    const unitById = new Map(organization.units.map((unit) => [unit.id, unit]));
+    const objectIds = [
+      organization.id,
+      tenantId,
+      ...organization.units.map((unit) => unit.id),
+    ];
+    const rows = await this.prisma.statusHistory.findMany({
+      where: { tenantId, objectId: { in: objectIds } },
+      orderBy: { occurredAt: 'desc' },
+    });
+    return rows.map((row) => {
+      const unit = unitById.get(row.objectId);
+      return {
+        id: row.id,
+        objectType: row.objectType,
+        objectId: row.objectId,
+        objectLabel: unit?.unitCode ?? organization.code,
+        fromStatus: row.fromStatus,
+        toStatus: row.toStatus,
+        reason: row.reason,
+        occurredAt: row.occurredAt,
+      };
+    });
+  }
 
-    if (fields.regionalConfigId) {
-      await this.assertRegionalConfigAvailable(fields.regionalConfigId);
+  /** Logs administrativos de todas as organizações (painel ADM), com filtros e paginação. */
+  async auditLogs(query: PlatformAuditQuery) {
+    const where: Record<string, unknown> = {};
+    if (query.tenantId) {
+      where.tenantId = query.tenantId;
+    }
+    if (query.action) {
+      where.action = { contains: query.action, mode: 'insensitive' };
+    }
+    const range: Record<string, Date> = {};
+    if (query.from) range.gte = new Date(query.from);
+    if (query.to) range.lte = new Date(query.to);
+    if (query.from || query.to) {
+      where.occurredAt = range;
+    }
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.audit.findMany({
+        where,
+        orderBy: [{ occurredAt: 'desc' }, { eventId: 'asc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.audit.count({ where }),
+    ]);
+    return { data: items, meta: buildMeta(query.page, query.limit, total) };
+  }
+
+  /** Suspende ou reativa um tenant (bloqueia o acesso de todos os seus usuários). */
+  async updateStatus(tenantId: string, dto: UpdateTenantStatusDto) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+    });
+    if (
+      !tenant ||
+      !(await this.prisma.organization.findUnique({ where: { tenantId } }))
+    ) {
+      throw new NotFoundError('Tenant');
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.tenant.update({
+        where: { id: tenantId },
+        data: { status: dto.status as any },
+      });
+      await this.history.record(
+        {
+          tenantId,
+          objectType: 'Tenant',
+          objectId: tenantId,
+          from: tenant.status,
+          to: dto.status,
+          reason: dto.reason,
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          tenantId,
+          action: 'TENANT_STATUS_CHANGED',
+          object: `Tenant:${tenantId}`,
+          changes: { from: tenant.status, to: dto.status, reason: dto.reason },
+        },
+        tx,
+      );
+    });
+    return { tenantId, status: dto.status };
+  }
+
+  /**
+   * Define razão social, nome fantasia e endereço da organização. Quando a consulta oficial
+   * de CNPJ encontra o cadastro, os dados oficiais prevalecem e o endereço fica somente
+   * leitura (CNPJ_LOOKUP). Sem retorno oficial, vale o preenchimento manual informado.
+   */
+  private async resolveCompanyData(dto: CreateTenantDto, cnpjDigits: string) {
+    const lookup = await this.cnpjLookup.lookup(cnpjDigits);
+    const registration = (lookup as { registration?: CnpjRegistration })
+      .registration;
+    if (lookup.status === 'FOUND' && registration) {
+      return {
+        legalName: OrganizationRules.requireText(
+          registration.legalName ?? dto.legalName,
+          'Razão social',
+        ),
+        tradeName: OrganizationRules.requireText(
+          registration.tradeName || dto.tradeName || registration.legalName,
+          'Nome fantasia',
+        ),
+        addressSource: 'CNPJ_LOOKUP',
+        address: {
+          zipCode: registration.zipCode,
+          street: registration.street,
+          streetNumber: registration.streetNumber,
+          complement: registration.complement,
+          district: registration.district,
+          city: registration.municipality,
+          state: registration.uf,
+        },
+      };
+    }
+    const state = dto.state?.trim();
+    return {
+      legalName: OrganizationRules.requireText(dto.legalName, 'Razão social'),
+      tradeName: OrganizationRules.requireText(dto.tradeName, 'Nome fantasia'),
+      addressSource: 'MANUAL',
+      address: {
+        zipCode: dto.zipCode?.trim() || null,
+        street: dto.street?.trim() || null,
+        streetNumber: dto.streetNumber?.trim() || null,
+        complement: dto.complement?.trim() || null,
+        district: dto.district?.trim() || null,
+        city: dto.city?.trim() || null,
+        state: state ? UnitRules.normalizeUf(state) : null,
+      },
+    };
+  }
+
+  /** Executa o provisionamento transacional. */
+  private async provision(dto: CreateTenantDto) {
+    const cnpjDigits = OrganizationRules.normalizeCnpj(dto.cnpj);
+    const contactEmail = OrganizationRules.validateEmail(dto.contactEmail);
+    const adminEmail = OrganizationRules.validateEmail(dto.adminEmail);
+    const adminName = PersonName.validate(
+      dto.adminName,
+      'Nome do administrador',
+    );
+    const adminPhone = Phone.normalizeOptional(dto.adminPhone);
+    const company = await this.resolveCompanyData(dto, cnpjDigits);
+    const { legalName, tradeName } = company;
+    const regional = await this.prisma.regionalConfiguration.findUnique({
+      where: { id: dto.regionalConfigId },
+    });
+    if (!regional || !regional.active) {
+      throw new ValidationError(
+        'Configuração regional inválida ou indisponível.',
+      );
     }
 
-    if (!orgRow)
-      throw new NotFoundException(
-        'Organização não encontrada para este tenant.',
-      );
-
-    const organization = OrganizationEntity.restore(orgRow);
+    const tenantId = randomUUID();
+    const organizationId = randomUUID();
+    const userId = randomUUID();
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000);
 
     try {
-      organization.update(fields, rowVersion);
-    } catch (err: any) {
-      if (err.name === 'OrganizationVersionConflictError') {
-        throw new ConflictException(err.message);
+      await this.prisma.$transaction(async (tx) => {
+        await tx.tenant.create({
+          data: { id: tenantId, key: randomBytes(32).toString('hex') },
+        });
+        await tx.organization.create({
+          data: {
+            id: organizationId,
+            tenantId,
+            legalName,
+            tradeName,
+            cnpjDigits,
+            code: CodeGenerator.organizationCode(),
+            contactEmail,
+            ...company.address,
+            addressSource: company.addressSource,
+            taxProfile: dto.taxProfile as any,
+            regionalConfigId: regional.id,
+            status: 'DRAFT',
+          },
+        });
+        await tx.user.create({
+          data: {
+            id: userId,
+            tenantId,
+            email: adminEmail,
+            name: adminName,
+            phone: adminPhone,
+            status: 'INVITED',
+          },
+        });
+        await tx.membership.create({
+          data: { tenantId, userId, role: 'ORG_ADMIN' },
+        });
+        await tx.invite.create({
+          data: {
+            tenantId,
+            userId,
+            tokenHash: sha256(token),
+            expiresAt,
+            invitedBy: currentIdentity().userId,
+          },
+        });
+        await this.history.record(
+          {
+            tenantId,
+            objectType: 'Organization',
+            objectId: organizationId,
+            from: null,
+            to: 'DRAFT',
+            reason: 'Provisionamento',
+          },
+          tx,
+        );
+        await this.audit.record(
+          {
+            tenantId,
+            action: 'ORGANIZATION_CREATED',
+            object: `Organization:${organizationId}`,
+            changes: {
+              legalName,
+              tradeName,
+              cnpjDigits,
+              taxProfile: dto.taxProfile,
+            },
+          },
+          tx,
+        );
+        await this.events.publish(
+          'organization.created',
+          { organizationId, tenantId },
+          { tenantId },
+          tx,
+        );
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictError(
+          'CNPJ ou e-mail do administrador não disponível para cadastro.',
+        );
       }
-      throw new BadRequestException(err.message);
+      throw error;
     }
-
-    await this.prisma.organization.update({
-      where: { id: organization.id },
-      data: organization,
-    });
+    return {
+      tenantId,
+      organizationId,
+      status: 'DRAFT',
+      adminInvite: { email: adminEmail, token, expiresAt },
+    };
   }
+}
 
-  private async assertRegionalConfigAvailable(id: string) {
-    const config = await this.prisma.regionalConfiguration.findUnique({
-      where: { id },
-    });
-
-    if (!config || !config.active) {
-      throw new BadRequestException(
-        'Configuração regional invalida ou indísponivel',
-      );
-    }
-  }
+/** Filtros dos logs administrativos do painel ADM. */
+export interface PlatformAuditQuery extends PaginationQueryDto {
+  tenantId?: string;
+  action?: string;
+  from?: string;
+  to?: string;
 }

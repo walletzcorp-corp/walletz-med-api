@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { PrismaService } from 'src/prisma/prisma.service';
+import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
 export class RegionalConfigurationService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Lista as configurações regionais ativas, em ordem alfabética. */
   findAllActive() {
     return this.prisma.regionalConfiguration.findMany({
       where: { active: true },

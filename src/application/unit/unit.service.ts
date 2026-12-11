@@ -1,189 +1,375 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-  UnprocessableEntityException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { PrismaService } from '../../prisma/prisma.service';
 import {
-  BlockUnitDto,
+  currentIdentity,
+  currentTenantId,
+} from '../../common/context/request-context';
+import {
+  canAccessUnit,
+  unitScopeFor,
+} from '../../common/security/authorization';
+import {
+  ConflictError,
+  ForbiddenError,
+  InvalidTransitionError,
+  NotFoundError,
+} from '../../common/errors/common.errors';
+import {
+  assertTransition,
+  UNIT_TRANSITIONS,
+} from '../../common/state/state-machine';
+import { OrganizationRules } from '../../entities/organization.entity';
+import { UnitRules } from '../../entities/unit.entity';
+import { AuditService } from '../shared/audit.service';
+import { DomainEventsService } from '../shared/domain-events.service';
+import { IdempotencyService } from '../shared/idempotency.service';
+import { OrgContextService } from '../shared/org-context.service';
+import { StatusHistoryService } from '../shared/status-history.service';
+import { CodeSequenceService } from '../shared/code-sequence.service';
+import { Phone } from '../../entities/phone';
+import { ChangeStatusDto } from '../../apresentation/dto/organization.dto';
+import { buildMeta } from '../../apresentation/dto/pagination.dto';
+import {
   CreateUnitDto,
+  ListUnitsQueryDto,
   UpdateUnitDto,
-} from 'src/apresentation/dto/unit.dto';
-import { UnitEntity } from 'src/entities/unit.entity';
-import { PrismaService } from 'src/prisma/prisma.service';
+} from '../../apresentation/dto/unit.dto';
 
+/** Casos de uso de unidades. Toda consulta filtra por tenant E pelo escopo de unidades do ator. */
 @Injectable()
 export class UnitService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly orgContext: OrgContextService,
+    private readonly audit: AuditService,
+    private readonly history: StatusHistoryService,
+    private readonly events: DomainEventsService,
+    private readonly idempotency: IdempotencyService,
+    private readonly codes: CodeSequenceService,
+  ) {}
 
-  async create(organizationId: string, dto: CreateUnitDto) {
-    //verificando se a organização esta diferente de ativa
-    const org = await this.prisma.organization.findUnique({
-      where: { id: organizationId },
-    });
-
-    if (!org) throw new NotFoundException('Organização não encontrada.');
-
-    if (org.status !== 'ACTIVE') {
-      throw new BadRequestException(
-        'Apenas organizações ativas podem receber novas unidades.',
-      );
+  /** Lista unidades visíveis ao ator, com busca por nome/código/município e filtro de status. */
+  async list(query: ListUnitsQueryDto) {
+    const org = await this.orgContext.currentOrganization();
+    const scope = unitScopeFor(currentIdentity(), 'unit:read');
+    const where: Prisma.UnitWhereInput = { tenantId: currentTenantId() };
+    if (scope !== 'ALL') {
+      where.id = { in: scope };
     }
+    if (query.status) {
+      where.status = query.status as any;
+    }
+    if (query.q) {
+      where.OR = [
+        { name: { contains: query.q, mode: 'insensitive' } },
+        { unitCode: { contains: query.q, mode: 'insensitive' } },
+        { municipality: { contains: query.q, mode: 'insensitive' } },
+      ];
+    }
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.unit.findMany({
+        where,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.unit.count({ where }),
+    ]);
+    return {
+      data: rows.map((row) =>
+        this.toResponse(row, org.regionalConfig.timezone),
+      ),
+      meta: buildMeta(query.page, query.limit, total),
+    };
+  }
 
-    //gerando o codigo seguinte sem conflitos de concorrencia
-    //$transaction: Abre um bloco de transação no banco de dados
-    const createdRow = await this.prisma.$transaction(async (tx) => {
-      const code = await this.gerenateNextUnitCode(tx, organizationId);
+  /** Busca uma unidade; outro tenant ou fora do escopo responde 404 (sem revelar existência). */
+  async get(id: string) {
+    const org = await this.orgContext.currentOrganization();
+    const row = await this.findScoped(id, 'unit:read');
+    return this.toResponse(row, org.regionalConfig.timezone);
+  }
 
-      const unit = UnitEntity.create({
-        organizationId,
-        code,
-        name: dto.name,
-        country: dto.country,
-        address: dto.address,
-        municipality: dto.municipality,
-        uf: dto.uf,
-        timezone: dto.timezone,
+  /** Cria unidade em Rascunho. Exige organização Ativa e escopo de organização inteira. */
+  create(dto: CreateUnitDto, idempotencyKey?: string) {
+    return this.idempotency.run(
+      currentTenantId(),
+      idempotencyKey,
+      'POST /units',
+      () => this.createUnit(dto),
+    );
+  }
+
+  /** Atualiza dados da unidade com controle de versão; o código é gerado pelo sistema e não muda. */
+  async update(id: string, dto: UpdateUnitDto) {
+    const org = await this.orgContext.currentOrganization();
+    OrganizationRules.assertEditable(org.status);
+    const current = await this.findScoped(id, 'unit:write');
+    UnitRules.assertAllowsOperations(current.status);
+    const data = this.buildUpdateData(dto);
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const result = await tx.unit.updateMany({
+          where: {
+            id,
+            tenantId: current.tenantId,
+            row_version: dto.rowVersion,
+          },
+          data: {
+            ...data,
+            row_version: { increment: 1 },
+            updatedAt: new Date(),
+          },
+        });
+        this.orgContext.assertUpdated(result.count);
+        await this.audit.record(
+          {
+            action: 'UNIT_UPDATED',
+            object: `Unit:${id}`,
+            unitId: id,
+            changes: data,
+          },
+          tx,
+        );
       });
+    } catch (error) {
+      this.rethrowUnique(error);
+    }
+    return this.get(id);
+  }
 
-      return tx.unit.create({
+  /**
+   * Ativa, bloqueia ou inativa a unidade. A ativação lista todas as pendências do
+   * checklist e não ativa parcialmente. Bloqueio e inativação exigem motivo.
+   */
+  async changeStatus(id: string, dto: ChangeStatusDto) {
+    const org = await this.orgContext.currentOrganization();
+    OrganizationRules.assertAllowsBusinessOperations(org.status);
+    const current = await this.findScoped(id, 'unit:status');
+    assertTransition(UNIT_TRANSITIONS, current.status, dto.to, 'unidade');
+    if (dto.to === 'BLOQUEADA' || dto.to === 'INATIVA') {
+      OrganizationRules.assertReason(dto.reason);
+    }
+    if (dto.to === 'ATIVA') {
+      this.assertChecklist(current);
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.unit.update({
+        where: { id },
         data: {
-          id: unit.id,
-          organizationId: unit.organizationId,
-          unitCode: unit.code,
-          name: unit.name,
-          address: unit.address,
-          municipality: unit.municipality,
-          uf: unit.uf,
-          timezone: unit.timezone,
-          status: unit.status,
-          row_version: unit.rowVersion,
-          createdAt: unit.createdAt,
-          updatedAt: unit.updatedAt,
+          status: dto.to as any,
+          row_version: { increment: 1 },
+          updatedAt: new Date(),
         },
       });
+      await this.history.record(
+        {
+          tenantId: current.tenantId,
+          objectType: 'Unit',
+          objectId: id,
+          from: current.status,
+          to: dto.to,
+          reason: dto.reason,
+        },
+        tx,
+      );
+      await this.audit.record(
+        {
+          action: 'UNIT_STATUS_CHANGED',
+          object: `Unit:${id}`,
+          unitId: id,
+          changes: { from: current.status, to: dto.to, reason: dto.reason },
+        },
+        tx,
+      );
+      await this.events.publish(
+        this.eventFor(dto.to),
+        { unitId: id, from: current.status, to: dto.to },
+        { unitId: id },
+        tx,
+      );
     });
-    return UnitEntity.restore(createdRow);
+    return this.get(id);
   }
 
-  //gerador dos codigos ao criar a unidade
-  private async gerenateNextUnitCode(
-    tx: Prisma.TransactionClient,
-    organizationId: string,
-  ): Promise<string> {
-    const lastUnit = await tx.unit.findFirst({
-      where: { organizationId },
-      orderBy: { unitCode: 'desc' },
-      select: { unitCode: true },
-    });
+  /** Histórico de estados da unidade (respeita tenant e escopo). */
+  async getHistory(id: string) {
+    await this.findScoped(id, 'unit:read');
+    return this.history.list(currentTenantId(), 'Unit', id);
+  }
 
-    if (!lastUnit || !lastUnit.unitCode) {
-      return 'UN-0001';
+  /** Cria a unidade após validar e normalizar os campos. */
+  private async createUnit(dto: CreateUnitDto) {
+    const org = await this.orgContext.currentOrganization();
+    OrganizationRules.assertAllowsBusinessOperations(org.status);
+    if (!canAccessUnit(currentIdentity(), 'unit:write', null)) {
+      throw new ForbiddenError(
+        'Criar unidades exige escopo de toda a organização.',
+      );
     }
-
-    const match = lastUnit.unitCode.match(/UN-(\d+)/);
-    const currentNumber = match ? parseInt(match[1], 10) : 0;
-    const nextNumber = currentNumber + 1;
-
-    return `UN-${String(nextNumber).padStart(4, '0')}`;
+    const id = randomUUID();
+    const fields = {
+      name: OrganizationRules.requireText(dto.name, 'Nome'),
+      address: dto.address?.trim() || null,
+      municipality: dto.municipality?.trim() || null,
+      uf: this.optionalUf(dto.uf),
+      timezone: this.optionalTimezone(dto.timezone),
+      responsibleName: dto.responsibleName?.trim() || null,
+      phone: Phone.normalizeOptional(dto.phone),
+      status: 'RASCUNHO' as const,
+    };
+    let unitCode = '';
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        unitCode = await this.codes.next(tx, org.id, 'unit');
+        const data = {
+          id,
+          tenantId: org.tenantId,
+          organizationId: org.id,
+          unitCode,
+          ...fields,
+        };
+        await tx.unit.create({ data });
+        await this.history.record(
+          {
+            tenantId: org.tenantId,
+            objectType: 'Unit',
+            objectId: id,
+            from: null,
+            to: 'RASCUNHO',
+            reason: 'Criação',
+          },
+          tx,
+        );
+        await this.audit.record(
+          {
+            action: 'UNIT_CREATED',
+            object: `Unit:${id}`,
+            unitId: id,
+            changes: { code: unitCode, name: fields.name },
+          },
+          tx,
+        );
+        await this.events.publish(
+          'unit.created',
+          { unitId: id, code: unitCode },
+          { unitId: id },
+          tx,
+        );
+      });
+    } catch (error) {
+      this.rethrowUnique(error);
+    }
+    return this.get(id);
   }
 
-  //Busca uma unidade garantindo que ela pertence àquela organização.
-
-  private async getUnitOrThrow(id: string, organizationId: string) {
+  /** Carrega a unidade exigindo mesmo tenant e escopo para a permissão; senão 404. */
+  private async findScoped(
+    id: string,
+    permission: 'unit:read' | 'unit:write' | 'unit:status',
+  ) {
     const row = await this.prisma.unit.findFirst({
-      where: { id, organizationId },
+      where: { id, tenantId: currentTenantId() },
     });
-    if (!row)
-      throw new NotFoundException('Unidade não encontrada nesta organização.');
+    if (!row || !canAccessUnit(currentIdentity(), permission, row.id)) {
+      throw new NotFoundError('Unidade');
+    }
     return row;
   }
 
-  async findOne(id: string, organizationId: string) {
-    const row = await this.getUnitOrThrow(id, organizationId);
-    return UnitEntity.restore(row);
+  /** Normaliza os campos informados para atualização. */
+  private buildUpdateData(dto: UpdateUnitDto) {
+    const data: Record<string, unknown> = {};
+    if (dto.name !== undefined)
+      data.name = OrganizationRules.requireText(dto.name, 'Nome');
+    if (dto.address !== undefined) data.address = dto.address.trim() || null;
+    if (dto.municipality !== undefined)
+      data.municipality = dto.municipality.trim() || null;
+    if (dto.uf !== undefined) data.uf = this.optionalUf(dto.uf);
+    if (dto.timezone !== undefined)
+      data.timezone = this.optionalTimezone(dto.timezone);
+    if (dto.responsibleName !== undefined)
+      data.responsibleName = dto.responsibleName.trim() || null;
+    if (dto.phone !== undefined)
+      data.phone = Phone.normalizeOptional(dto.phone);
+    return data;
   }
 
-  async activate(id: string, organizationId: string) {
-    const row = await this.getUnitOrThrow(id, organizationId);
-    const unit = UnitEntity.restore(row);
-
-    try {
-      unit.activate();
-    } catch (err: any) {
-      if (err.name === 'UnitChecklistPendingError') {
-        throw new UnprocessableEntityException({
-          message: err.message,
-          missingFields: err.missingFields,
-        });
-      }
-      throw new BadRequestException(err.message);
+  /** Lança erro com TODAS as pendências do checklist de ativação (BR-ORG-006). */
+  private assertChecklist(
+    unit: Parameters<typeof UnitRules.activationPending>[0],
+  ): void {
+    const pending = UnitRules.activationPending(unit);
+    if (pending.length > 0) {
+      throw new InvalidTransitionError(
+        `Não é possível ativar a unidade. Pendências: ${pending.join(', ')}.`,
+        pending,
+      );
     }
-
-    await this.prisma.unit.update({
-      where: { id: unit.id },
-      data: {
-        status: unit.status,
-        row_version: unit.rowVersion,
-        updatedAt: new Date(),
-      },
-    });
-    return unit;
   }
 
-  async block(id: string, organizationId: string, dto: BlockUnitDto) {
-    const row = await this.getUnitOrThrow(id, organizationId);
-    const unit = UnitEntity.restore(row);
-
-    unit.block(dto.reason);
-
-    await this.prisma.unit.update({
-      where: { id: unit.id },
-      data: {
-        status: unit.status,
-        row_version: unit.rowVersion,
-        updatedAt: new Date(),
-      },
-    });
-    return unit;
+  /** Nome do evento de domínio para o novo estado. */
+  private eventFor(status: string): string {
+    if (status === 'ATIVA') return 'unit.activated';
+    if (status === 'BLOQUEADA') return 'unit.blocked';
+    return 'unit.inactivated';
   }
 
-  async findAllByOrganization(organizationId: string) {
-    const rows = await this.prisma.unit.findMany({
-      where: { organizationId },
-      orderBy: { unitCode: 'asc' },
-    });
-    return rows.map((r) => UnitEntity.restore(r));
+  /** UF opcional na criação. */
+  private optionalUf(uf?: string): string | null {
+    if (!uf) return null;
+    return UnitRules.normalizeUf(uf);
   }
 
-  async update(id: string, organizationId: string, dto: UpdateUnitDto) {
-    const { rowVersion, ...fields } = dto;
-    const row = await this.getUnitOrThrow(id, organizationId);
-    const unit = UnitEntity.restore(row);
+  /** Fuso opcional na criação (vazio = herda o da organização). */
+  private optionalTimezone(timezone?: string): string | null {
+    if (!timezone) return null;
+    return UnitRules.validateTimezone(timezone);
+  }
 
-    try {
-      unit.update(fields, rowVersion);
-    } catch (err: any) {
-      if (err.name === 'UnitVersionConflictError') {
-        throw new ConflictException(err.message);
-      }
-      throw new BadRequestException(err.message);
+  /** Telefone formatado para exibição (a base guarda só dígitos). */
+  private phoneForDisplay(phone: string | null): string | null {
+    if (!phone) return null;
+    return Phone.format(phone);
+  }
+
+  /** Converte para a resposta da API, indicando o fuso efetivo e sua origem (herdado ou próprio). */
+  private toResponse(row: any, organizationTimezone: string) {
+    const ownTimezone = row.timezone;
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      code: row.unitCode,
+      name: row.name,
+      country: row.country,
+      address: row.address,
+      municipality: row.municipality,
+      uf: row.uf,
+      timezone: ownTimezone,
+      effectiveTimezone: ownTimezone ?? organizationTimezone,
+      timezoneSource: ownTimezone ? 'UNIT_OVERRIDE' : 'ORGANIZATION_INHERITED',
+      responsibleName: row.responsibleName,
+      phone: row.phone,
+      phoneFormatted: this.phoneForDisplay(row.phone),
+      status: row.status,
+      rowVersion: row.row_version,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  /** Converte violação de unicidade (código da unidade) em 409. */
+  private rethrowUnique(error: unknown): never {
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === 'P2002'
+    ) {
+      throw new ConflictError(
+        'Já existe uma unidade com este código na organização.',
+      );
     }
-    await this.prisma.unit.update({
-      where: { id: unit.id },
-      data: {
-        name: unit.name,
-        country: unit.country,
-        address: unit.address,
-        municipality: unit.municipality,
-        uf: unit.uf,
-        timezone: unit.timezone,
-        row_version: unit.rowVersion,
-        updatedAt: new Date(),
-      },
-    });
-    return unit;
+    throw error;
   }
 }

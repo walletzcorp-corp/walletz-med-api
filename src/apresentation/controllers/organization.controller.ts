@@ -1,29 +1,65 @@
-import { Controller, Get, Query } from '@nestjs/common';
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { OrganizationService } from 'src/application/organization/organization.service';
-import { PaginationQueryDto } from '../dto/pagination.dto';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { OrganizationService } from '../../application/organization/organization.service';
+import { RequirePermission } from '../../common/security/decorators';
+import {
+  ChangeStatusDto,
+  UpdateOrganizationDto,
+} from '../dto/organization.dto';
 
+/** Organização do tenant ativo (o tenant vem da sessão, nunca do cliente). */
 @ApiTags('Organization')
-@Controller('organizations')
+@Controller('organization')
 export class OrganizationController {
-  constructor(private readonly organizationService: OrganizationService) {}
+  constructor(private readonly organization: OrganizationService) {}
 
+  /** Dados da organização atual. */
   @Get()
-  @ApiOperation({
-    summary: 'Listar Organizações (paginado)',
-    description:
-      'Retorna uma lista paginada das organizações, ordenada da mais recente para a mais antiga.',
-  })
-  @ApiResponse({
-    status: 200,
-    description:
-      'Lista paginada de organizações retornada com sucesso. Formato: { data: [...], meta: { page, limit, total, totalPages } }.',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Parâmetros de paginação inválidos.',
-  })
-  async findAll(@Query() query: PaginationQueryDto) {
-    return this.organizationService.getOrganization(query);
+  @RequirePermission('org:read')
+  @ApiOperation({ summary: 'Obter organização' })
+  get() {
+    return this.organization.get();
+  }
+
+  /** Atualiza dados fiscais, marca e configuração regional (controle de versão). */
+  @Patch()
+  @RequirePermission('org:write')
+  @ApiOperation({ summary: 'Atualizar organização' })
+  update(@Body() dto: UpdateOrganizationDto) {
+    return this.organization.update(dto);
+  }
+
+  /** Muda o estado da organização (ação crítica: MFA quando habilitado). */
+  @Post('status')
+  @HttpCode(200)
+  @RequirePermission('org:status')
+  @ApiOperation({ summary: 'Mudar estado da organização' })
+  changeStatus(@Body() dto: ChangeStatusDto) {
+    return this.organization.changeStatus(dto);
+  }
+
+  /** Histórico de estados. */
+  @Get('history')
+  @RequirePermission('org:read')
+  @ApiOperation({ summary: 'Histórico da organização' })
+  history() {
+    return this.organization.getHistory();
+  }
+
+  /** Consulta cadastral de CNPJ: validação matemática + provedor externo. */
+  @Get('cnpj-lookup/:cnpj')
+  @RequirePermission('org:read')
+  @ApiOperation({ summary: 'Consultar CNPJ' })
+  lookup(@Param('cnpj') cnpj: string) {
+    return this.organization.lookupCnpj(cnpj);
   }
 }
