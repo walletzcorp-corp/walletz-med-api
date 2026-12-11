@@ -14,14 +14,55 @@ export const COUNCIL_TYPES = [
   'OUTRO',
 ];
 
-// 3 a 10 dígitos, com sufixo opcional (ex.: 123456-ENF, 06/12345).
-const REGISTRATION_NUMBER = /^[0-9]{3,10}([-/][0-9A-Z]{1,6})?$/;
+/** Formato aceito para o número de registro de cada conselho, com um exemplo para a mensagem. */
+interface NumberRule {
+  pattern: RegExp;
+  example: string;
+}
+
+// Região (2 dígitos) opcional antes do número, como no CRP (06/12345) e no CREFONO (2-12345).
+const REGION_PREFIX = '([0-9]{1,2}[-/])?';
+
+/**
+ * Regras por conselho. São intencionalmente tolerantes (aceitam os formatos usados no dia a dia)
+ * mas barram letras soltas, números curtos demais e formatos de outro conselho.
+ */
+export const NUMBER_RULES: Record<string, NumberRule> = {
+  CRM: { pattern: /^[0-9]{3,7}$/, example: '123456' },
+  CRO: { pattern: /^[0-9]{3,6}$/, example: '12345' },
+  CRF: { pattern: /^[0-9]{3,6}$/, example: '12345' },
+  CRN: {
+    pattern: new RegExp(`^${REGION_PREFIX}[0-9]{3,6}$`),
+    example: '12345',
+  },
+  CRP: {
+    pattern: new RegExp(`^${REGION_PREFIX}[0-9]{3,6}$`),
+    example: '06/12345',
+  },
+  CREFONO: {
+    pattern: new RegExp(`^${REGION_PREFIX}[0-9]{3,6}$`),
+    example: '2-12345',
+  },
+  COREN: {
+    pattern: /^[0-9]{3,7}(-(ENF|TEC|AUX|OBS|PAR))?$/,
+    example: '123456-ENF',
+  },
+  CREFITO: {
+    pattern: /^[0-9]{3,7}(-(F|TO|FTO))?$/,
+    example: '123456-F',
+  },
+  CREF: {
+    pattern: /^[0-9]{4,7}(-[A-Z])?(\/[A-Z]{2})?$/,
+    example: '012345-G/SP',
+  },
+  OUTRO: { pattern: /^[0-9]{3,10}([-/][0-9A-Z]{1,6})?$/, example: '123456' },
+};
 
 /** Registro profissional em conselho: conselho + UF + número. */
 export class CouncilRegistration {
   /**
    * Valida a combinação conselho + UF + número e devolve os valores normalizados.
-   * O número precisa ter 3 a 10 dígitos (sufixo opcional) e a UF deve ser brasileira.
+   * A UF deve ser brasileira e o número precisa seguir o formato do conselho informado.
    */
   static validate(councilType: string, uf: string, number: string) {
     const type = String(councilType ?? '')
@@ -39,9 +80,10 @@ export class CouncilRegistration {
     const normalizedNumber = String(number ?? '')
       .trim()
       .toUpperCase();
-    if (!REGISTRATION_NUMBER.test(normalizedNumber)) {
+    const rule = NUMBER_RULES[type];
+    if (!rule.pattern.test(normalizedNumber)) {
       throw new ValidationError(
-        'Número de registro inválido. Use de 3 a 10 dígitos (ex.: 123456 ou 123456-ENF).',
+        `Número de registro inválido para ${type}. Exemplo: ${rule.example}.`,
       );
     }
     return { type, uf: normalizedUf, number: normalizedNumber };

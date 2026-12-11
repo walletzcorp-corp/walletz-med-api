@@ -26,6 +26,12 @@ export const PERMISSIONS = [
   'catalog:write',
   'catalog:publish',
   'audit:read',
+  // Módulo 2 — Pacientes e consentimentos
+  'patient:read',
+  'patient:write',
+  'patient:alert', // alergias/alertas clínicos: ato assistencial
+  'patient:consent',
+  'patient:export', // exportação de dados do titular (RN-010)
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -39,9 +45,18 @@ export type RoleName =
   | 'RECEPTION'
   | 'FINANCE_STOCK'
   | 'AUDITOR'
-  | 'SUPPORT';
+  | 'SUPPORT'
+  | 'SUPPORT_EDITOR';
 
 const READ_BASE: Permission[] = ['org:read', 'unit:read', 'regional:read'];
+
+const SUPPORT_READ: Permission[] = [
+  ...READ_BASE,
+  'user:read',
+  'professional:read',
+  'resource:read',
+  'catalog:read',
+];
 
 export const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
   // Provisiona tenants e solicita suporte; NÃO lê dados de negócio do cliente.
@@ -58,6 +73,9 @@ export const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'resource:read',
     'resource:write',
     'catalog:read',
+    'patient:read',
+    'patient:write',
+    'patient:consent',
   ],
   TECH_RESPONSIBLE: [
     ...READ_BASE,
@@ -66,18 +84,25 @@ export const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'link:manage',
     'resource:read',
     'catalog:read',
+    'patient:read',
+    'patient:alert',
   ],
   PROFESSIONAL: [
     ...READ_BASE,
     'professional:read',
     'resource:read',
     'catalog:read',
+    'patient:read',
+    'patient:alert',
   ],
   RECEPTION: [
     ...READ_BASE,
     'professional:read',
     'resource:read',
     'catalog:read',
+    'patient:read',
+    'patient:write',
+    'patient:consent',
   ],
   FINANCE_STOCK: [...READ_BASE, 'catalog:read'],
   AUDITOR: [
@@ -89,12 +114,17 @@ export const ROLE_PERMISSIONS: Record<RoleName, Permission[]> = {
     'audit:read',
   ],
   // Suporte temporário: somente leitura, dentro da janela aprovada.
-  SUPPORT: [
-    ...READ_BASE,
-    'user:read',
-    'professional:read',
-    'resource:read',
-    'catalog:read',
+  SUPPORT: SUPPORT_READ,
+  // Suporte temporário com alteração autorizada: altera apenas cadastros do Módulo 1
+  // (unidades, profissionais, recursos, catálogo). Sem usuários, acessos, estado da
+  // organização, auditoria nem dados clínicos (patient:*), que nunca são concedidos.
+  SUPPORT_EDITOR: [
+    ...SUPPORT_READ,
+    'unit:write',
+    'professional:write',
+    'link:manage',
+    'resource:write',
+    'catalog:write',
   ],
 };
 

@@ -10,7 +10,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 import { PaginationQueryDto } from '../dto/pagination.dto';
 import { TenantsService } from '../../application/tenant/tenants.service';
@@ -44,6 +44,7 @@ class PlatformAuditQueryDto extends PaginationQueryDto {
 
 /** Provisionamento de tenants: exclusivo do administrador da plataforma. */
 @ApiTags('Tenants')
+@ApiBearerAuth()
 @Controller('tenants')
 export class TenantsController {
   constructor(private readonly tenants: TenantsService) {}
@@ -89,6 +90,26 @@ export class TenantsController {
   @ApiOperation({ summary: 'Histórico de estados (painel ADM)' })
   history(@Param('id', ParseUUIDPipe) id: string) {
     return this.tenants.stateHistory(id);
+  }
+
+  /** Convites da organização (e-mail, validade e status). */
+  @Get(':id/invites')
+  @RequirePermission('tenant:provision')
+  @ApiOperation({ summary: 'Listar convites da organização (painel ADM)' })
+  invites(@Param('id', ParseUUIDPipe) id: string) {
+    return this.tenants.listInvites(id);
+  }
+
+  /** Reenvia um convite: novo link e o anterior deixa de valer. */
+  @Post(':id/invites/:inviteId/resend')
+  @HttpCode(200)
+  @RequirePermission('tenant:provision')
+  @ApiOperation({ summary: 'Reenviar convite (painel ADM)' })
+  resendInvite(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('inviteId', ParseUUIDPipe) inviteId: string,
+  ) {
+    return this.tenants.resendInvite(id, inviteId);
   }
 
   /** Suspende ou reativa um tenant. */

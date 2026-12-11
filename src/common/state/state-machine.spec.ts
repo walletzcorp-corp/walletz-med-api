@@ -3,6 +3,7 @@ import {
   CONFIG_TRANSITIONS,
   LINK_TRANSITIONS,
   ORGANIZATION_TRANSITIONS,
+  PATIENT_TRANSITIONS,
   RESOURCE_TRANSITIONS,
   UNIT_TRANSITIONS,
   USER_TRANSITIONS,
@@ -56,6 +57,17 @@ describe('Máquinas de estado', () => {
       assertTransition(t, 'ACTIVE', 'BLOCKED', 'usuário'),
     ).not.toThrow();
     expect(() => assertTransition(t, 'CLOSED', 'ACTIVE', 'usuário')).toThrow();
+  });
+
+  it('paciente alterna entre Ativo e Inativo e não aceita estado desconhecido', () => {
+    const t = PATIENT_TRANSITIONS;
+    expect(() =>
+      assertTransition(t, 'ACTIVE', 'INACTIVE', 'paciente'),
+    ).not.toThrow();
+    expect(() =>
+      assertTransition(t, 'INACTIVE', 'ACTIVE', 'paciente'),
+    ).not.toThrow();
+    expect(() => assertTransition(t, 'ACTIVE', 'ACTIVE', 'paciente')).toThrow();
   });
 
   it('vínculo, recurso e catálogo respeitam suas tabelas', () => {

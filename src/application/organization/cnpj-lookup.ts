@@ -28,14 +28,22 @@ export const CNPJ_LOOKUP_PROVIDER = 'CNPJ_LOOKUP_PROVIDER';
 export class BrasilApiCnpjProvider implements CnpjLookupProvider {
   readonly name = 'brasilapi';
 
-  /** Consulta GET {CNPJ_LOOKUP_URL}/{cnpj} com timeout; 404 = não encontrado; demais falhas = indisponível. */
+  /**
+   * Consulta GET {CNPJ_LOOKUP_URL}/{cnpj} com timeout.
+   * Envia Accept e User-Agent: sem eles a BrasilAPI bloqueia a chamada (responde 429).
+   * 404 ou 400 = CNPJ não encontrado/não aceito pelo provedor; 429 = limite de uso;
+   * demais falhas = indisponível (o cadastro segue pelo fluxo manual).
+   */
   async lookup(cnpj: string): Promise<CnpjRegistration | null> {
     const baseUrl =
       process.env.CNPJ_LOOKUP_URL ?? 'https://brasilapi.com.br/api/cnpj/v1';
     const timeoutMs = Number(process.env.CNPJ_LOOKUP_TIMEOUT_MS ?? 5000);
+    const userAgent =
+      process.env.CNPJ_LOOKUP_USER_AGENT ?? 'walletz-med-api/1.0';
     let response: Response;
     try {
       response = await fetch(`${baseUrl}/${cnpj}`, {
+        headers: { Accept: 'application/json', 'User-Agent': userAgent },
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
@@ -43,12 +51,17 @@ export class BrasilApiCnpjProvider implements CnpjLookupProvider {
         'Provedor de consulta de CNPJ indisponível.',
       );
     }
-    if (response.status === 404) {
+    if (response.status === 404 || response.status === 400) {
       return null;
+    }
+    if (response.status === 429) {
+      throw new ServiceUnavailableError(
+        'Limite de consultas de CNPJ atingido no provedor. Tente novamente em alguns instantes.',
+      );
     }
     if (!response.ok) {
       throw new ServiceUnavailableError(
-        'Provedor de consulta de CNPJ indisponível.',
+        `Provedor de consulta de CNPJ indisponível (HTTP ${response.status}).`,
       );
     }
     const body = (await response.json()) as Record<string, string | null>;

@@ -9,7 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserService } from '../../application/user/user.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { ChangeStatusDto } from '../dto/organization.dto';
@@ -22,6 +22,7 @@ import {
 } from '../dto/user.dto';
 
 @ApiTags('Users')
+@ApiBearerAuth()
 @Controller()
 export class UserController {
   constructor(private readonly users: UserService) {}

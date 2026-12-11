@@ -63,6 +63,12 @@ export const RESOURCE_TRANSITIONS: TransitionTable<string> = {
   INACTIVE: [],
 };
 
+/** Paciente: Ativo ⇄ Inativo (nunca excluído; o histórico permanece). */
+export const PATIENT_TRANSITIONS: TransitionTable<string> = {
+  ACTIVE: ['INACTIVE'],
+  INACTIVE: ['ACTIVE'],
+};
+
 /** Configuração/catálogo: Rascunho → Aprovada → Publicada → Substituída. */
 export const CONFIG_TRANSITIONS: TransitionTable<string> = {
   DRAFT: ['APPROVED'],

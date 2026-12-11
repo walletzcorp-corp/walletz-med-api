@@ -88,6 +88,7 @@ model Organization {
   resourceSequence  Int        @default(0) @map("resource_sequence")
   catalogSequence   Int        @default(0) @map("catalog_sequence")
   specialtySequence Int        @default(0) @map("specialty_sequence")
+  patientSequence   Int        @default(0) @map("patient_sequence")
   brandPrimaryColor String?    @map("brand_primary_color") // legado: não usado pela interface
   brandLogoUrl      String?    @map("brand_logo_url")
   customDomain      String?    @unique @map("custom_domain")
@@ -179,6 +180,7 @@ model Audit {
   correlationId String   @map("correlation_id")
 
   @@index([tenantId, occurredAt])
+  @@index([tenantId, object]) // linha do tempo de um objeto (ex.: Patient:<id>)
   @@map("audit_event")
 }
 
@@ -469,6 +471,8 @@ model SupportAccess {
   requestedBy   String              @map("requested_by")
   approvedBy    String?             @map("approved_by")
   revokedAt     DateTime?           @map("revoked_at")
+  // READ = somente consulta; WRITE = consulta + cadastros (nunca dados clínicos)
+  accessMode    String              @default("READ") @map("access_mode")
   createdAt     DateTime            @default(now()) @map("created_at")
 
   @@index([tenantId])
@@ -562,4 +566,191 @@ model ResourceUnitShare {
 
   @@id([resourceId, unitId])
   @@map("resource_unit_share")
+}
+
+// ===========================================================================
+// MÓDULO 2 — Pacientes e consentimentos
+// Paciente pertence ao tenant (identidade única na organização, compartilhada
+// entre unidades). Nada é apagado: paciente inativo, alerta resolvido e
+// consentimento revogado permanecem como histórico.
+// ===========================================================================
+
+enum PatientStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum RelativeKind {
+  LEGAL_GUARDIAN
+  EMERGENCY_CONTACT
+  COMPANION
+}
+
+enum AlertType {
+  ALLERGY
+  CONDITION
+  WARNING
+}
+
+enum AlertSeverity {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum AlertStatus {
+  ACTIVE
+  RESOLVED
+}
+
+enum ConsentStatus {
+  GRANTED
+  REVOKED
+  SUPERSEDED // trocado por um consentimento mais novo da mesma finalidade e canal
+}
+
+model Patient {
+  id           String        @id @default(uuid()) @map("patient_id")
+  tenantId     String        @map("tenant_id")
+  code         String        @map("code") // PAC-0001, gerado pelo sistema, imutável
+  name         String
+  socialName   String?       @map("social_name")
+  searchName   String        @map("search_name") // minúsculo e sem acento, para busca
+  birthDate    DateTime      @map("birth_date") @db.Date
+  sex          String?
+  cpf          String?       @map("cpf") // 11 dígitos, sem máscara
+  cns          String?       @map("cns") // 15 dígitos
+  email        String?
+  phone        String?
+  zipCode      String?       @map("zip_code")
+  street       String?
+  streetNumber String?       @map("street_number")
+  complement   String?
+  district     String?
+  city         String?
+  state        String?
+  status       PatientStatus @default(ACTIVE)
+  rowVersion   Int           @default(1) @map("row_version")
+  createdAt    DateTime      @default(now()) @map("created_at")
+  updatedAt    DateTime      @updatedAt @map("updated_at")
+
+  relatives   PatientRelative[]
+  insurances  PatientInsurance[]
+  alerts      ClinicalAlert[]
+  consents    PatientConsent[]
+  preferences PatientPreference?
+
+  @@unique([id, tenantId])
+  @@unique([tenantId, code])
+  @@unique([tenantId, cpf])
+  @@unique([tenantId, cns])
+  @@index([tenantId, searchName])
+  @@index([tenantId, birthDate])
+  @@index([tenantId, phone])
+  @@map("patient")
+}
+
+// Responsável legal, contato de emergência ou acompanhante, com autorizações por vínculo.
+model PatientRelative {
+  id                 String       @id @default(uuid()) @map("relative_id")
+  tenantId           String       @map("tenant_id")
+  patientId          String       @map("patient_id")
+  kind               RelativeKind
+  relationship       String
+  name               String
+  phone              String?
+  cpf                String?
+  canConsent         Boolean      @default(false) @map("can_consent")
+  canViewRecords     Boolean      @default(false) @map("can_view_records")
+  canPickUpDocuments Boolean      @default(false) @map("can_pick_up_documents")
+  active             Boolean      @default(true)
+  endedAt            DateTime?    @map("ended_at")
+  createdAt          DateTime     @default(now()) @map("created_at")
+
+  patient  Patient          @relation(fields: [patientId, tenantId], references: [id, tenantId])
+  consents PatientConsent[]
+
+  @@unique([id, tenantId])
+  @@index([tenantId, patientId])
+  @@map("patient_relative")
+}
+
+// Convênio, plano e carteirinha.
+model PatientInsurance {
+  id          String    @id @default(uuid()) @map("insurance_id")
+  tenantId    String    @map("tenant_id")
+  patientId   String    @map("patient_id")
+  insurerName String    @map("insurer_name")
+  planName    String?   @map("plan_name")
+  cardNumber  String    @map("card_number")
+  validUntil  DateTime? @map("valid_until") @db.Date
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  patient Patient @relation(fields: [patientId, tenantId], references: [id, tenantId])
+
+  @@unique([patientId, insurerName, cardNumber])
+  @@index([tenantId, patientId])
+  @@map("patient_insurance")
+}
+
+// Alergias, condições e avisos do cabeçalho clínico. Resolver não apaga.
+model ClinicalAlert {
+  id             String        @id @default(uuid()) @map("alert_id")
+  tenantId       String        @map("tenant_id")
+  patientId      String        @map("patient_id")
+  type           AlertType
+  severity       AlertSeverity
+  description    String
+  status         AlertStatus   @default(ACTIVE)
+  recordedBy     String?       @map("recorded_by")
+  resolvedAt     DateTime?     @map("resolved_at")
+  resolvedBy     String?       @map("resolved_by")
+  resolutionNote String?       @map("resolution_note")
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  patient Patient @relation(fields: [patientId, tenantId], references: [id, tenantId])
+
+  @@index([tenantId, patientId, status])
+  @@map("clinical_alert")
+}
+
+// Cada consentimento é um registro novo (versão do termo, finalidade, canal, validade).
+// Revogar ou substituir muda o status; a linha nunca é apagada.
+model PatientConsent {
+  id                  String        @id @default(uuid()) @map("consent_id")
+  tenantId            String        @map("tenant_id")
+  patientId           String        @map("patient_id")
+  purpose             String
+  channel             String
+  termVersion         String        @map("term_version")
+  status              ConsentStatus @default(GRANTED)
+  grantedAt           DateTime      @default(now()) @map("granted_at")
+  validUntil          DateTime?     @map("valid_until")
+  grantedByRelativeId String?       @map("granted_by_relative_id")
+  collectedBy         String?       @map("collected_by")
+  revokedAt           DateTime?     @map("revoked_at")
+  revokedBy           String?       @map("revoked_by")
+  revokedReason       String?       @map("revoked_reason")
+
+  patient   Patient          @relation(fields: [patientId, tenantId], references: [id, tenantId])
+  grantedBy PatientRelative? @relation(fields: [grantedByRelativeId, tenantId], references: [id, tenantId])
+
+  @@index([tenantId, patientId, purpose])
+  @@map("patient_consent")
+}
+
+// Preferências de acessibilidade, comunicação e acolhimento (1:1 com o paciente).
+model PatientPreference {
+  patientId          String   @id @map("patient_id")
+  tenantId           String   @map("tenant_id")
+  preferredChannel   String?  @map("preferred_channel")
+  accessibilityNeeds String[] @map("accessibility_needs")
+  communicationNotes String?  @map("communication_notes")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  patient Patient @relation(fields: [patientId, tenantId], references: [id, tenantId])
+
+  @@unique([patientId, tenantId])
+  @@map("patient_preference")
 }

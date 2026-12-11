@@ -7,12 +7,13 @@ import {
   ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { SupportService } from '../../application/support/support.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { RequestSupportDto } from '../dto/support.dto';
 
 @ApiTags('Support')
+@ApiBearerAuth()
 @Controller('support-access')
 export class SupportController {
   constructor(private readonly support: SupportService) {}

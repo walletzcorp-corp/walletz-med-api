@@ -10,7 +10,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ResourceService } from '../../application/resource/resource.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { ChangeStatusDto } from '../dto/organization.dto';
@@ -22,6 +22,7 @@ import {
 } from '../dto/resource.dto';
 
 @ApiTags('Resources')
+@ApiBearerAuth()
 @Controller('resources')
 export class ResourceController {
   constructor(private readonly resources: ResourceService) {}

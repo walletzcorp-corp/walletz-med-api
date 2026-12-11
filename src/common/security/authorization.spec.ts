@@ -99,4 +99,32 @@ describe('Autorização (papel + escopo + vigência)', () => {
     expect(hasPermission(id, 'unit:write', NOW)).toBe(false);
     expect(hasPermission(id, 'user:manage', NOW)).toBe(false);
   });
+
+  it('suporte com alteração edita cadastros, mas nunca usuários, auditoria nem dados clínicos', () => {
+    const id = identity([grant({ role: 'SUPPORT_EDITOR' })]);
+    for (const permission of [
+      'unit:write',
+      'professional:write',
+      'resource:write',
+      'catalog:write',
+    ] as const) {
+      expect(hasPermission(id, permission, NOW)).toBe(true);
+    }
+    for (const permission of [
+      'user:invite',
+      'user:manage',
+      'membership:manage',
+      'org:write',
+      'org:status',
+      'audit:read',
+      'support:approve',
+      'patient:read',
+      'patient:write',
+      'patient:alert',
+      'patient:consent',
+      'patient:export',
+    ] as const) {
+      expect(hasPermission(id, permission, NOW)).toBe(false);
+    }
+  });
 });

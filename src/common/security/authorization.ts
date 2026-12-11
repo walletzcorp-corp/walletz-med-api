@@ -17,6 +17,8 @@ export interface AuthIdentity {
   mfaEnabled: boolean;
   grants: MembershipGrant[];
   supportAccessId?: string;
+  /** Modo do acesso de suporte: READ (consulta) ou WRITE (consulta + cadastros). */
+  supportMode?: 'READ' | 'WRITE';
 }
 
 /** Resultado do cálculo de escopo: todas as unidades ou uma lista restrita. */

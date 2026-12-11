@@ -70,7 +70,9 @@ export class IdentityLoader {
 
   /**
    * Sessão assistida: só vale com acesso APROVADO, não revogado e dentro da janela.
-   * Concede somente o papel SUPPORT (leitura) no tenant aprovado; fora da janela, 401.
+   * Concede SUPPORT (leitura) ou SUPPORT_EDITOR (cadastros), conforme o modo aprovado,
+   * somente no tenant aprovado; fora da janela, 401. A identidade continua sendo a do
+   * administrador da plataforma (nunca a de um usuário do cliente).
    */
   private async loadSupportIdentity(
     user: { id: string; email: string; mfaEnabled: boolean },
@@ -90,15 +92,23 @@ export class IdentityLoader {
     if (!access) {
       throw new UnauthorizedError('Acesso de suporte expirado ou revogado.');
     }
+    const writable = access.accessMode === 'WRITE';
+    let role: 'SUPPORT' | 'SUPPORT_EDITOR' = 'SUPPORT';
+    let supportMode: 'READ' | 'WRITE' = 'READ';
+    if (writable) {
+      role = 'SUPPORT_EDITOR';
+      supportMode = 'WRITE';
+    }
     return {
       userId: user.id,
       tenantId: access.tenantId,
       email: user.email,
       mfaEnabled: user.mfaEnabled,
       supportAccessId: access.id,
+      supportMode,
       grants: [
         {
-          role: 'SUPPORT',
+          role,
           unitId: null,
           startsAt: access.startsAt,
           endsAt: access.endsAt,

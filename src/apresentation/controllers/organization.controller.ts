@@ -8,7 +8,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { OrganizationService } from '../../application/organization/organization.service';
 import { RequirePermission } from '../../common/security/decorators';
 import {
@@ -18,6 +18,7 @@ import {
 
 /** Organização do tenant ativo (o tenant vem da sessão, nunca do cliente). */
 @ApiTags('Organization')
+@ApiBearerAuth()
 @Controller('organization')
 export class OrganizationController {
   constructor(private readonly organization: OrganizationService) {}
@@ -57,9 +58,9 @@ export class OrganizationController {
 
   /** Consulta cadastral de CNPJ: validação matemática + provedor externo. */
   @Get('cnpj-lookup/:cnpj')
-  @RequirePermission('org:read')
   @ApiOperation({ summary: 'Consultar CNPJ' })
   lookup(@Param('cnpj') cnpj: string) {
+    console.log(cnpj);
     return this.organization.lookupCnpj(cnpj);
   }
 }

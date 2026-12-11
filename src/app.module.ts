@@ -10,6 +10,7 @@ import { ProfessionalModule } from './application/professional/professional.modu
 import { ResourceModule } from './application/resource/resource.module';
 import { CatalogModule } from './application/catalog/catalog.module';
 import { SupportModule } from './application/support/support.module';
+import { PatientModule } from './application/patient/patient.module';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { SupportModule } from './application/support/support.module';
     ResourceModule,
     CatalogModule,
     SupportModule,
+    PatientModule,
   ],
 })
 export class AppModule {}

@@ -115,6 +115,7 @@ export class AuthService {
       })),
       permissions,
       supportSession: Boolean(identity.supportAccessId),
+      supportMode: identity.supportMode ?? null,
       organization: this.toOrganizationSummary(organization),
     };
   }

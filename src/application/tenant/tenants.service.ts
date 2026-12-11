@@ -170,6 +170,110 @@ export class TenantsService {
     return { data: items, meta: buildMeta(query.page, query.limit, total) };
   }
 
+  /**
+   * Convites de uma organização (painel ADM), do mais recente ao mais antigo, com o e-mail do
+   * destinatário. Status: PENDING, ACCEPTED, EXPIRED (pendente vencido) ou CANCELED
+   * (substituído por reenvio ou revogado). Nunca devolve token nem hash.
+   */
+  async listInvites(tenantId: string) {
+    await this.assertTenantExists(tenantId);
+    const rows = await this.prisma.invite.findMany({
+      where: { tenantId },
+      include: { user: { select: { email: true, name: true, status: true } } },
+      orderBy: { createdAt: 'desc' },
+    });
+    const seenUsers = new Set<string>();
+    return rows.map((row) => {
+      const isLatest = !seenUsers.has(row.userId);
+      seenUsers.add(row.userId);
+      const status = TenantsService.inviteDisplayStatus(
+        row.status,
+        row.expiresAt,
+      );
+      return {
+        id: row.id,
+        email: row.user.email,
+        name: row.user.name,
+        status,
+        expiresAt: row.expiresAt,
+        createdAt: row.createdAt,
+        acceptedAt: row.acceptedAt,
+        // só o convite mais recente de um usuário ainda Convidado pode ser reenviado
+        canResend:
+          isLatest && row.user.status === 'INVITED' && status !== 'ACCEPTED',
+      };
+    });
+  }
+
+  /**
+   * Reenvia um convite: revoga os pendentes do usuário e gera novo token (o link anterior
+   * deixa de valer). O token é devolvido uma única vez; só o hash é gravado.
+   */
+  async resendInvite(tenantId: string, inviteId: string) {
+    const invite = await this.prisma.invite.findFirst({
+      where: { id: inviteId, tenantId },
+      include: { user: true },
+    });
+    if (!invite) {
+      throw new NotFoundError('Convite');
+    }
+    if (invite.user.status !== 'INVITED') {
+      throw new ConflictError(
+        'Só é possível reenviar convite a usuário com status Convidado.',
+      );
+    }
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.invite.updateMany({
+        where: { userId: invite.userId, tenantId, status: 'PENDING' },
+        data: { status: 'REVOKED' },
+      });
+      await tx.invite.create({
+        data: {
+          tenantId,
+          userId: invite.userId,
+          tokenHash: sha256(token),
+          expiresAt,
+          invitedBy: currentIdentity().userId,
+        },
+      });
+      await this.audit.record(
+        {
+          tenantId,
+          action: 'INVITE_RESENT',
+          object: `User:${invite.userId}`,
+        },
+        tx,
+      );
+    });
+    return { invite: { email: invite.user.email, token, expiresAt } };
+  }
+
+  /** Garante que o tenant existe e tem organização; senão, NotFound. */
+  private async assertTenantExists(tenantId: string) {
+    const organization = await this.prisma.organization.findUnique({
+      where: { tenantId },
+    });
+    if (!organization) {
+      throw new NotFoundError('Tenant');
+    }
+  }
+
+  /** Status exibido do convite: pendente vencido vira EXPIRED; revogado vira CANCELED. */
+  private static inviteDisplayStatus(
+    status: 'PENDING' | 'ACCEPTED' | 'REVOKED',
+    expiresAt: Date,
+  ): 'PENDING' | 'ACCEPTED' | 'EXPIRED' | 'CANCELED' {
+    if (status === 'REVOKED') {
+      return 'CANCELED';
+    }
+    if (status === 'PENDING' && expiresAt.getTime() <= Date.now()) {
+      return 'EXPIRED';
+    }
+    return status;
+  }
+
   /** Suspende ou reativa um tenant (bloqueia o acesso de todos os seus usuários). */
   async updateStatus(tenantId: string, dto: UpdateTenantStatusDto) {
     const tenant = await this.prisma.tenant.findUnique({
