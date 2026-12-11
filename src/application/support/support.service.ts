@@ -19,7 +19,8 @@ const MAX_WINDOW_HOURS = 8;
 
 /**
  * Acesso temporário de suporte (BR-ORG-018): solicitado pela plataforma, aprovado pela
- * organização, somente leitura, com janela e revogação automática ao fim da vigência.
+ * organização, com janela e revogação automática ao fim da vigência. Por padrão é somente
+ * leitura; a alteração de cadastros (accessMode WRITE) precisa constar na aprovação da organização.
  */
 @Injectable()
 export class SupportService {
@@ -54,6 +55,7 @@ export class SupportService {
         reason,
         startsAt,
         endsAt,
+        accessMode: dto.accessMode ?? 'READ',
         requestedBy: identity.userId,
       },
     });
@@ -61,7 +63,7 @@ export class SupportService {
       tenantId: dto.tenantId,
       action: 'SUPPORT_ACCESS_REQUESTED',
       object: `SupportAccess:${access.id}`,
-      changes: { reason, startsAt, endsAt },
+      changes: { reason, startsAt, endsAt, accessMode: access.accessMode },
     });
     return access;
   }
@@ -165,9 +167,14 @@ export class SupportService {
       actorType: 'SUPPORT',
       action: 'SUPPORT_SESSION_OPENED',
       object: `SupportAccess:${access.id}`,
-      changes: { reason: access.reason },
+      changes: { reason: access.reason, accessMode: access.accessMode },
     });
-    return { accessToken, expiresAt: access.endsAt, tenantId: access.tenantId };
+    return {
+      accessToken,
+      expiresAt: access.endsAt,
+      tenantId: access.tenantId,
+      accessMode: access.accessMode,
+    };
   }
 
   /** Busca a solicitação no tenant ativo ou 404. */

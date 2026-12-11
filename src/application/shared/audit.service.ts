@@ -46,7 +46,11 @@ export class AuditService {
       throw new Error('Auditoria sem tenant: erro de segurança (BR-ORG-007).');
     }
     const actorId = this.resolveActorId(params, identity?.userId);
-    const actorType = this.resolveActorType(params, actorId);
+    const actorType = this.resolveActorType(
+      params,
+      actorId,
+      identity?.supportAccessId,
+    );
     const eventId = randomUUID();
     await db.audit.create({
       data: {
@@ -59,7 +63,11 @@ export class AuditService {
         action: params.action,
         object: params.object,
         result: params.result ?? 'SUCCESS',
-        origin: `${context.origin} ip=${context.ip}`,
+        origin: this.buildOrigin(
+          context.origin,
+          context.ip,
+          identity?.supportAccessId,
+        ),
         changes: sanitizeForAudit(params.changes) as Prisma.InputJsonValue,
         correlationId: context.correlationId,
       },
@@ -105,6 +113,15 @@ export class AuditService {
     };
   }
 
+  /** Origem do evento; em sessão de suporte inclui o acesso autorizado que o permitiu. */
+  private buildOrigin(origin: string, ip: string, supportAccessId?: string) {
+    const base = `${origin} ip=${ip}`;
+    if (supportAccessId) {
+      return `${base} support_access=${supportAccessId}`;
+    }
+    return base;
+  }
+
   /** Identificador do ator: explícito, da identidade, ou nulo. */
   private resolveActorId(
     params: AuditParams,
@@ -123,9 +140,13 @@ export class AuditService {
   private resolveActorType(
     params: AuditParams,
     actorId: string | null,
+    supportAccessId?: string,
   ): string {
     if (params.actorType) {
       return params.actorType;
+    }
+    if (supportAccessId) {
+      return 'SUPPORT';
     }
     if (actorId === null) {
       return 'SYSTEM';

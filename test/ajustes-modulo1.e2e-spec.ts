@@ -141,6 +141,79 @@ describe('Ajustes do Módulo 1 (API + PostgreSQL)', () => {
     });
   });
 
+  describe('convites no painel ADM', () => {
+    it('lista com e-mail, validade e status; reenviar gera novo link e invalida o anterior; link de uso único', async () => {
+      const created = await provision();
+      expect(created.status).toBe(201);
+      const tenantId = created.body.tenantId;
+      const oldToken = created.body.adminInvite.token;
+      const list = async () =>
+        (await ctx.http().get(`/tenants/${tenantId}/invites`).set(platform()))
+          .body as Array<{
+          id: string;
+          email: string;
+          status: string;
+          expiresAt: string;
+          canResend: boolean;
+        }>;
+      const first = (await list())[0];
+      expect(first.email).toBe(created.body.adminInvite.email);
+      expect(first.status).toBe('PENDING');
+      expect(first.canResend).toBe(true);
+      expect(JSON.stringify(await list())).not.toContain(oldToken);
+
+      await ctx.prisma.invite.update({
+        where: { id: first.id },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      expect((await list())[0].status).toBe('EXPIRED');
+
+      const resent = await ctx
+        .http()
+        .post(`/tenants/${tenantId}/invites/${first.id}/resend`)
+        .set(platform());
+      expect(resent.status).toBe(200);
+      expect((await list()).map((i) => i.status).sort()).toEqual([
+        'CANCELED',
+        'PENDING',
+      ]);
+      const old = await ctx
+        .http()
+        .post('/auth/invites/accept')
+        .send({ token: oldToken, password: PASSWORD });
+      expect(old.status).toBe(422);
+      const ok = await ctx
+        .http()
+        .post('/auth/invites/accept')
+        .send({ token: resent.body.invite.token, password: PASSWORD });
+      expect(ok.status).toBe(200);
+      const again = await ctx
+        .http()
+        .post('/auth/invites/accept')
+        .send({ token: resent.body.invite.token, password: PASSWORD });
+      expect(again.status).toBe(422);
+      expect((await list()).some((i) => i.status === 'ACCEPTED')).toBe(true);
+    });
+
+    it('só a plataforma acessa; convite de outra organização devolve 404', async () => {
+      const t = await onboard(ctx, 'adm-convites');
+      const other = await onboard(ctx, 'adm-convites-b');
+      const mine = await ctx
+        .http()
+        .get(`/tenants/${t.tenantId}/invites`)
+        .set(bearer(t.adminToken));
+      expect(mine.status).toBe(403);
+      const invite = await ctx.prisma.invite.findFirst({
+        where: { tenantId: t.tenantId },
+      });
+      const cross = await ctx
+        .http()
+        .post(`/tenants/${other.tenantId}/invites/${invite!.id}/resend`)
+        .set(platform());
+      expect(cross.status).toBe(404);
+    });
+  });
+
   describe('recuperação de senha', () => {
     it('solicita por e-mail, redefine com token de uso único e a senha antiga deixa de valer', async () => {
       const t = await onboard(ctx, 'recupera');

@@ -2,26 +2,33 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { CodeGenerator } from '../../entities/codes';
 
-export type CodeKind = 'unit' | 'resource' | 'catalog' | 'specialty';
+export type CodeKind =
+  'unit' | 'resource' | 'catalog' | 'specialty' | 'patient';
 
 const PREFIX: Record<CodeKind, string> = {
   unit: 'UN',
   resource: 'REC',
   catalog: 'CAT',
   specialty: 'ESP',
+  patient: 'PAC',
 };
 
 const COLUMN: Record<
   CodeKind,
-  'unitSequence' | 'resourceSequence' | 'catalogSequence' | 'specialtySequence'
+  | 'unitSequence'
+  | 'resourceSequence'
+  | 'catalogSequence'
+  | 'specialtySequence'
+  | 'patientSequence'
 > = {
   unit: 'unitSequence',
   resource: 'resourceSequence',
   catalog: 'catalogSequence',
   specialty: 'specialtySequence',
+  patient: 'patientSequence',
 };
 
-/** Gera códigos automáticos e imutáveis por organização (UN-0001, REC-0001, CAT-0001, ESP-0001). */
+/** Gera códigos automáticos e imutáveis por organização (UN-0001, REC-0001, CAT-0001, ESP-0001, PAC-0001). */
 @Injectable()
 export class CodeSequenceService {
   /**

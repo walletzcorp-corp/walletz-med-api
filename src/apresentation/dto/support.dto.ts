@@ -1,5 +1,6 @@
 import {
   IsDateString,
+  IsIn,
   IsOptional,
   IsString,
   IsUUID,
@@ -22,4 +23,9 @@ export class RequestSupportDto {
 
   @IsDateString()
   endsAt!: string;
+
+  /** READ (padrão) = consulta; WRITE = consulta + alteração de cadastros. */
+  @IsOptional()
+  @IsIn(['READ', 'WRITE'])
+  accessMode?: 'READ' | 'WRITE';
 }

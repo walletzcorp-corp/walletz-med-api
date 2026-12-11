@@ -9,7 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ProfessionalService } from '../../application/professional/professional.service';
 import { RequirePermission } from '../../common/security/decorators';
 import { ChangeStatusDto } from '../dto/organization.dto';
@@ -25,6 +25,7 @@ import {
 } from '../dto/professional.dto';
 
 @ApiTags('Professionals')
+@ApiBearerAuth()
 @Controller()
 export class ProfessionalController {
   constructor(private readonly professionals: ProfessionalService) {}

@@ -1,5 +1,5 @@
 import { Controller, Get, Query } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { AuditService } from '../../application/shared/audit.service';
 import { currentTenantId } from '../../common/context/request-context';
@@ -25,6 +25,7 @@ class AuditQueryDto extends PaginationQueryDto {
 
 /** Consulta de auditoria. Somente leitura: não há rotas de escrita. */
 @ApiTags('Audit')
+@ApiBearerAuth()
 @Controller('audit')
 export class AuditController {
   constructor(private readonly audit: AuditService) {}

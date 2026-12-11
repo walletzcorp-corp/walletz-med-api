@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { AuthService } from '../../application/auth/auth.service';
 import { MfaService } from '../../application/auth/mfa.service';
 import { PasswordResetService } from '../../application/auth/password-reset.service';
@@ -59,6 +59,7 @@ export class AuthController {
   }
 
   /** Perfil da sessão, permissões efetivas e marca da organização. */
+  @ApiBearerAuth()
   @Get('me')
   @ApiOperation({ summary: 'Sessão atual' })
   me() {
@@ -82,6 +83,7 @@ export class AuthController {
   }
 
   /** Gera segredo TOTP para configurar o app autenticador. */
+  @ApiBearerAuth()
   @Post('mfa/setup')
   @ApiOperation({ summary: 'Configurar MFA' })
   mfaSetup() {
@@ -89,6 +91,7 @@ export class AuthController {
   }
 
   /** Ativa o MFA com um código válido. */
+  @ApiBearerAuth()
   @Post('mfa/enable')
   @HttpCode(204)
   @ApiOperation({ summary: 'Ativar MFA' })
@@ -97,6 +100,7 @@ export class AuthController {
   }
 
   /** Desativa o MFA com um código válido. */
+  @ApiBearerAuth()
   @Post('mfa/disable')
   @HttpCode(204)
   @ApiOperation({ summary: 'Desativar MFA' })

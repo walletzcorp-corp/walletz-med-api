@@ -10,7 +10,7 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CatalogService } from '../../application/catalog/catalog.service';
 import { RequirePermission } from '../../common/security/decorators';
 import {
@@ -23,6 +23,7 @@ import {
 } from '../dto/catalog.dto';
 
 @ApiTags('Catalog')
+@ApiBearerAuth()
 @Controller('catalog/services')
 export class CatalogController {
   constructor(private readonly catalog: CatalogService) {}
@@ -113,6 +114,7 @@ export class CatalogController {
 
 /** Catálogo habilitado e configurado por unidade (disponibilidade e preço). */
 @ApiTags('Catalog')
+@ApiBearerAuth()
 @Controller('units/:unitId/catalog')
 export class UnitCatalogController {
   constructor(private readonly catalog: CatalogService) {}

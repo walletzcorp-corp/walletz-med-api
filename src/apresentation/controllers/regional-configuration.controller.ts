@@ -1,9 +1,10 @@
 import { Controller, Get } from '@nestjs/common';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RegionalConfigurationService } from '../../application/regional.configuration/regional.configuration.service';
 import { RequirePermission } from '../../common/security/decorators';
 
 @ApiTags('Regional Configurations')
+@ApiBearerAuth()
 @Controller('regional-configurations')
 export class RegionalConfigurationController {
   constructor(private readonly service: RegionalConfigurationService) {}
